@@ -71,4 +71,6 @@ def parse_number(raw: object) -> float | None:
 
 
 def to_meters(value: float, unit: Unit) -> float:
-    return value * TO_METERS[unit]
+    # Round to micrometers: removes float noise (0.35000000000000003) and is far below any
+    # manufacturing tolerance.
+    return round(value * TO_METERS[unit], 6)

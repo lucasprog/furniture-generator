@@ -1,0 +1,87 @@
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from furniture_ingest.cli import app
+from furniture_ingest.db import Database
+from furniture_ingest.ingest import normalize_record
+from furniture_ingest.metrics import Metrics
+from furniture_ingest.models import Product
+from furniture_ingest.pipeline import ingest_catalog
+
+SAMPLES = Path(__file__).parent.parent / "data" / "samples"
+
+
+@pytest.fixture
+def db():
+    database = Database(":memory:")
+    yield database
+    database.close()
+
+
+def _product(**overrides) -> Product:
+    record = {"sku": "T-1", "name": "Table", "category": "table", "unit": "cm"}
+    record.update({"width": 120, "depth": 60, "height": 75, **overrides})
+    product = normalize_record(record, source_file="f.json", source_row=1)
+    assert isinstance(product, Product)
+    return product
+
+
+def test_upsert_roundtrip_and_evidence_history(db):
+    first = db.upsert_product(_product())
+    second = db.upsert_product(_product(width=140))
+    assert first == second  # same SKU -> same product row
+
+    stored = db.get_product("T-1")
+    assert stored is not None
+    assert stored.dimensions.width == pytest.approx(1.4)
+    assert stored.evidence.raw_width == "140"
+    count = db.conn.execute("SELECT COUNT(*) FROM source_evidence").fetchone()[0]
+    assert count == 2  # both observations kept
+
+
+def test_status_and_asset_lifecycle(db):
+    db.upsert_product(_product())
+    assert db.product_status("T-1") == "ingested"
+    asset_id = db.create_asset("T-1", generator_version="1", params={"a": 1})
+    db.update_asset(asset_id, status="generated", triangle_count=120, timings={"gen": 1.5})
+    row = db.latest_asset("T-1")
+    assert row["status"] == "generated"
+    assert row["triangle_count"] == 120
+    with pytest.raises(ValueError):
+        db.update_asset(asset_id, not_a_column=1)
+
+
+def test_ingest_catalog_persists_errors(db):
+    summary = ingest_catalog(db, SAMPLES / "catalog.json", Metrics())
+    assert summary.accepted == 6
+    assert len(db.list_products()) == 6
+    errors = db.ingest_errors_for("CHR-BAD-UNIT")
+    assert {e["check_name"] for e in errors} == {"width", "depth", "height"}
+    assert all(e["suggestion"] for e in errors)
+
+
+def test_cli_ingest(tmp_path):
+    db_file = tmp_path / "t.db"
+    runner = CliRunner()
+    result = runner.invoke(
+        app,
+        [
+            "ingest",
+            str(SAMPLES / "catalog.json"),
+            str(SAMPLES / "catalog.csv"),
+            "--db",
+            str(db_file),
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert "Total: 9 accepted, 6 rejected rows, 0 unreadable" in result.stdout
+
+    strict = runner.invoke(
+        app, ["ingest", str(SAMPLES / "catalog.csv"), "--db", str(db_file), "--strict"]
+    )
+    assert strict.exit_code == 2
+
+    missing = runner.invoke(app, ["ingest", str(tmp_path / "nope.json"), "--db", str(db_file)])
+    assert missing.exit_code == 1
