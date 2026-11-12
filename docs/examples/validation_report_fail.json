@@ -1,0 +1,187 @@
+{
+  "sku": "TBL-OAK-160",
+  "asset_id": null,
+  "category": "table",
+  "generator_version": "1.0.0",
+  "status": "fail",
+  "declared_dimensions_m": {
+    "width": 1.6,
+    "depth": 0.9,
+    "height": 0.75
+  },
+  "measured_dimensions_m": {
+    "width": 1.76,
+    "depth": 0.99,
+    "height": 0.825
+  },
+  "checks": [
+    {
+      "name": "single_mesh_object",
+      "passed": true,
+      "severity": "error",
+      "message": "asset contains 1 mesh object(s), expected exactly 1",
+      "suggestion": null,
+      "details": {
+        "mesh_object_count": 1
+      }
+    },
+    {
+      "name": "bbox_matches_declared",
+      "passed": false,
+      "severity": "error",
+      "message": "bounding box differs from declared dimensions on: width (1.7600 m vs 1.6000 m), depth (0.9900 m vs 0.9000 m), height (0.8250 m vs 0.7500 m)",
+      "suggestion": "the whole model is 1.100x the declared size: check the source unit, or scale by 0.9091 and apply scale (Ctrl+A > Scale)",
+      "details": {
+        "declared": {
+          "width": 1.6,
+          "depth": 0.9,
+          "height": 0.75
+        },
+        "measured": {
+          "width": 1.76,
+          "depth": 0.99,
+          "height": 0.825
+        },
+        "out_of_tolerance": {
+          "width": {
+            "declared": 1.6,
+            "measured": 1.76,
+            "delta_m": 0.16,
+            "tolerance_m": 0.008
+          },
+          "depth": {
+            "declared": 0.9,
+            "measured": 0.99,
+            "delta_m": 0.09,
+            "tolerance_m": 0.0045
+          },
+          "height": {
+            "declared": 0.75,
+            "measured": 0.825,
+            "delta_m": 0.075,
+            "tolerance_m": 0.00375
+          }
+        }
+      }
+    },
+    {
+      "name": "origin_at_floor_center",
+      "passed": true,
+      "severity": "error",
+      "message": "origin is at the floor center of the footprint",
+      "suggestion": null,
+      "details": {
+        "bbox_min_z": 0.0,
+        "footprint_center_xy": [
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "name": "transforms_applied",
+      "passed": false,
+      "severity": "error",
+      "message": "unapplied object transform: scale (1.1, 1.1, 1.1)",
+      "suggestion": "apply transforms (Ctrl+A > All Transforms) so the mesh data has real size; engines and exporters may ignore or double-apply object scale",
+      "details": {
+        "scale": [
+          1.100000023841858,
+          1.100000023841858,
+          1.100000023841858
+        ],
+        "rotation_euler": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "name": "mesh_is_manifold",
+      "passed": false,
+      "severity": "error",
+      "message": "36 non-manifold edge(s) and 0 loose vertex/vertices: the surface has holes, loose geometry or internal faces",
+      "suggestion": "in Edit Mode use Select > Select All by Trait > Non Manifold to find them; fill holes (F), delete loose geometry (Mesh > Clean Up > Delete Loose), and Merge by Distance (M)",
+      "details": {
+        "non_manifold_edges": 36,
+        "loose_vertices": 0
+      }
+    },
+    {
+      "name": "normals_consistent_outward",
+      "passed": false,
+      "severity": "error",
+      "message": "36 edge(s) between faces with opposite winding, 0 part(s) inside-out",
+      "suggestion": "in Edit Mode select all and Mesh > Normals > Recalculate Outside (Shift+N); check with Overlays > Face Orientation (everything should be blue)",
+      "details": {
+        "inconsistent_normal_edges": 36,
+        "inward_shells": 0
+      }
+    },
+    {
+      "name": "uvs_present",
+      "passed": true,
+      "severity": "warning",
+      "message": "UV map 'UVMap' present, 0 face(s) with zero UV area",
+      "suggestion": null,
+      "details": {
+        "uv_layers": [
+          "UVMap"
+        ],
+        "zero_area_uv_faces": 0
+      }
+    },
+    {
+      "name": "polycount_within_budget",
+      "passed": false,
+      "severity": "error",
+      "message": "78570 triangles (budget 5000 for a table)",
+      "suggestion": "73570 triangles over budget: reduce bevel segments, remove hidden faces, or use Decimate; heavy assets slow down web viewers and AR on phones",
+      "details": {
+        "triangle_count": 78570,
+        "budget": 5000
+      }
+    },
+    {
+      "name": "no_degenerate_faces",
+      "passed": true,
+      "severity": "warning",
+      "message": "0 zero-area face(s)",
+      "suggestion": null,
+      "details": {
+        "degenerate_faces": 0
+      }
+    },
+    {
+      "name": "materials_assigned",
+      "passed": true,
+      "severity": "error",
+      "message": "2 material slot(s)",
+      "suggestion": null,
+      "details": {
+        "material_slots": [
+          "TBL-OAK-160_oak",
+          "TBL-OAK-160_oak"
+        ]
+      }
+    },
+    {
+      "name": "deliverables_present",
+      "passed": true,
+      "severity": "error",
+      "message": "all output files exist and are non-empty",
+      "suggestion": null,
+      "details": {
+        "bytes": {},
+        "measured_format": "blend"
+      }
+    }
+  ],
+  "summary": {
+    "checks": 11,
+    "errors": 5,
+    "warnings": 0
+  },
+  "validated_at": "2026-11-12T20:29:19+00:00"
+}

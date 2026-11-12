@@ -1,0 +1,170 @@
+{
+  "sku": "SOF-GRY-3S",
+  "asset_id": 7,
+  "category": "sofa",
+  "generator_version": "1.0.0",
+  "status": "pass",
+  "declared_dimensions_m": {
+    "width": 2.1,
+    "depth": 0.92,
+    "height": 0.85
+  },
+  "measured_dimensions_m": {
+    "width": 2.1,
+    "depth": 0.92,
+    "height": 0.85
+  },
+  "checks": [
+    {
+      "name": "single_mesh_object",
+      "passed": true,
+      "severity": "error",
+      "message": "asset contains 1 mesh object(s), expected exactly 1",
+      "suggestion": null,
+      "details": {
+        "mesh_object_count": 1
+      }
+    },
+    {
+      "name": "bbox_matches_declared",
+      "passed": true,
+      "severity": "error",
+      "message": "bounding box matches declared dimensions within tolerance",
+      "suggestion": null,
+      "details": {
+        "declared": {
+          "width": 2.1,
+          "depth": 0.92,
+          "height": 0.85
+        },
+        "measured": {
+          "width": 2.1,
+          "depth": 0.92,
+          "height": 0.85
+        }
+      }
+    },
+    {
+      "name": "origin_at_floor_center",
+      "passed": true,
+      "severity": "error",
+      "message": "origin is at the floor center of the footprint",
+      "suggestion": null,
+      "details": {
+        "bbox_min_z": 0.0,
+        "footprint_center_xy": [
+          5.960464477539063e-8,
+          0.0
+        ]
+      }
+    },
+    {
+      "name": "transforms_applied",
+      "passed": true,
+      "severity": "error",
+      "message": "scale is 1 and rotation is 0",
+      "suggestion": null,
+      "details": {
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "rotation_euler": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "name": "mesh_is_manifold",
+      "passed": true,
+      "severity": "error",
+      "message": "every edge is shared by exactly two faces (closed, watertight surfaces)",
+      "suggestion": null,
+      "details": {
+        "non_manifold_edges": 0,
+        "loose_vertices": 0
+      }
+    },
+    {
+      "name": "normals_consistent_outward",
+      "passed": true,
+      "severity": "error",
+      "message": "all face normals are consistent and point outward",
+      "suggestion": null,
+      "details": {
+        "inconsistent_normal_edges": 0,
+        "inward_shells": 0
+      }
+    },
+    {
+      "name": "uvs_present",
+      "passed": true,
+      "severity": "warning",
+      "message": "UV map 'UVMap' present, 0 face(s) with zero UV area",
+      "suggestion": null,
+      "details": {
+        "uv_layers": [
+          "UVMap"
+        ],
+        "zero_area_uv_faces": 0
+      }
+    },
+    {
+      "name": "polycount_within_budget",
+      "passed": true,
+      "severity": "error",
+      "message": "1188 triangles (budget 15000 for a sofa)",
+      "suggestion": null,
+      "details": {
+        "triangle_count": 1188,
+        "budget": 15000
+      }
+    },
+    {
+      "name": "no_degenerate_faces",
+      "passed": true,
+      "severity": "warning",
+      "message": "0 zero-area face(s)",
+      "suggestion": null,
+      "details": {
+        "degenerate_faces": 0
+      }
+    },
+    {
+      "name": "materials_assigned",
+      "passed": true,
+      "severity": "error",
+      "message": "2 material slot(s)",
+      "suggestion": null,
+      "details": {
+        "material_slots": [
+          "SOF-GRY-3S_fabric",
+          "SOF-GRY-3S_legs"
+        ]
+      }
+    },
+    {
+      "name": "deliverables_present",
+      "passed": true,
+      "severity": "error",
+      "message": "all output files exist and are non-empty",
+      "suggestion": null,
+      "details": {
+        "bytes": {
+          "glb": 43152,
+          "thumbnail": 272793
+        },
+        "measured_format": "glb"
+      }
+    }
+  ],
+  "summary": {
+    "checks": 11,
+    "errors": 0,
+    "warnings": 0
+  },
+  "validated_at": "2026-11-12T20:22:50+00:00"
+}
