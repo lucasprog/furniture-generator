@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -27,8 +28,11 @@ class IngestSummary:
     errors: list[IngestError] = field(default_factory=list)
 
 
-def persist_ingest_result(db: Database, result: IngestResult) -> None:
-    db.upsert_products(result.products)
+def persist_ingest_result(db: Database, result: IngestResult, source_file: str) -> None:
+    with db.transaction():
+        db.upsert_products(result.products)
+        db.clear_ingest_errors(source_file)
+        db.add_ingest_errors(result.errors)
     for product in result.products:
         log.info(
             "product_ingested",
@@ -46,7 +50,6 @@ def persist_ingest_result(db: Database, result: IngestResult) -> None:
             code=error.code,
             reason=error.message,
         )
-    db.add_ingest_errors(result.errors)
 
 
 def ingest_catalog(db: Database, path: Path, metrics: Metrics) -> IngestSummary:
@@ -54,7 +57,7 @@ def ingest_catalog(db: Database, path: Path, metrics: Metrics) -> IngestSummary:
     with metrics.stage("ingest.read_normalize", source_file=path.name):
         result = normalize_batch(read_catalog(path), source_file=path.name)
     with metrics.stage("ingest.persist", source_file=path.name):
-        persist_ingest_result(db, result)
+        persist_ingest_result(db, result, path.name)
     return IngestSummary(
         source_file=path.name,
         accepted=len(result.products),
@@ -295,7 +298,10 @@ def validate_assets(
 
             status = "validated" if report.passed else "invalid"
             db.add_asset_checks(product.sku, asset["id"], report.checks)
-            db.update_asset(asset["id"], status=status, report_path=str(report_path))
+            timings = {**json.loads(asset["timings"] or "{}"), **result.data.get("timings", {})}
+            db.update_asset(
+                asset["id"], status=status, report_path=str(report_path), timings=timings
+            )
             db.set_product_status(product.sku, status)
             failed = [c.name for c in report.checks if not c.passed]
             log.info("asset_validated", sku=product.sku, status=report.status, failed=failed)

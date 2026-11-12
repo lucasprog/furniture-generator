@@ -255,6 +255,14 @@ class Database:
             )
 
     # ---------------------------------------------------------------- ingest errors
+    def clear_ingest_errors(self, source_file: str) -> None:
+        """Forget earlier ingest errors of a file before re-ingesting it (no duplicates)."""
+        with self.transaction() as tx:
+            tx.execute(
+                "DELETE FROM validation_results WHERE stage = 'ingest' AND source_file = ?",
+                (source_file,),
+            )
+
     def add_ingest_errors(self, errors: Iterable[IngestError]) -> int:
         now = utcnow()
         rows = [

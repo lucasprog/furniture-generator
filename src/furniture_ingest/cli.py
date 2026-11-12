@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Annotated
 
@@ -21,6 +22,7 @@ from furniture_ingest.pipeline import (
     select_products,
     validate_assets,
 )
+from furniture_ingest.reporting import build_report, format_report
 
 app = typer.Typer(
     help="Catalog data -> validated procedural 3D furniture assets.",
@@ -174,3 +176,23 @@ def validate(
     log.info("validate_finished", failed=failed, metrics=metrics.summary())
     if failed:
         raise typer.Exit(1)
+
+
+@app.command()
+def report(
+    json_out: Annotated[
+        Path | None, typer.Option("--json", help="Also write the full report to this JSON file.")
+    ] = None,
+    db_path: DbOption = None,
+) -> None:
+    """Summarize the pipeline: status per product, failures with fixes, stage timings."""
+    db = _open_db(db_path)
+    try:
+        data = build_report(db)
+    finally:
+        db.close()
+    typer.echo(format_report(data))
+    if json_out:
+        json_out.parent.mkdir(parents=True, exist_ok=True)
+        json_out.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        typer.echo(f"\nFull report written to {json_out}")
