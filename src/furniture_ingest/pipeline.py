@@ -91,6 +91,14 @@ class AssetPaths:
         return self.folder / f"{self.sku}.blend"
 
     @property
+    def glb(self) -> Path:
+        return self.folder / f"{self.sku}.glb"
+
+    @property
+    def thumbnail(self) -> Path:
+        return self.folder / "thumbnail.png"
+
+    @property
     def report(self) -> Path:
         return self.folder / "validation_report.json"
 
@@ -133,8 +141,10 @@ def generate_assets(
     runner: Runner,
     metrics: Metrics,
     products: list[Product],
+    *,
+    thumbnails: bool = True,
 ) -> list[GenerateOutcome]:
-    """Build one .blend per product in a single Blender batch and record the results."""
+    """Build .blend + .glb (+ thumbnail) per product in one Blender batch; record results."""
     if not products:
         return []
     items, asset_ids = [], {}
@@ -145,7 +155,16 @@ def generate_assets(
             asset_ids[product.sku] = db.create_asset(
                 product.sku, generator_version=GENERATOR_VERSION, params=params
             )
-            items.append({**params, "blend_path": runner.to_blender_path(paths.blend)})
+            items.append(
+                {
+                    **params,
+                    "blend_path": runner.to_blender_path(paths.blend),
+                    "glb_path": runner.to_blender_path(paths.glb),
+                    "thumbnail_path": runner.to_blender_path(paths.thumbnail)
+                    if thumbnails
+                    else None,
+                }
+            )
 
     with metrics.stage("generate.blender_batch", items=len(items)):
         results = runner.run("generate", items)
@@ -161,6 +180,8 @@ def generate_assets(
                     asset_id,
                     status="generated",
                     blend_path=str(paths.blend),
+                    glb_path=str(paths.glb),
+                    thumbnail_path=str(paths.thumbnail) if thumbnails else None,
                     triangle_count=result.data["triangle_count"],
                     timings=result.data.get("timings", {}),
                     attempts=result.attempts,
@@ -207,6 +228,19 @@ def select_for_validation(
     return sorted(products, key=lambda p: p.sku)
 
 
+def _deliverables(asset: Any) -> dict[str, int | None]:
+    """Size in bytes of each expected output file (None = not expected, 0 = missing)."""
+    out: dict[str, int | None] = {}
+    for key in ("glb_path", "thumbnail_path"):
+        name = key.removesuffix("_path")
+        if asset[key]:
+            path = Path(asset[key])
+            out[name] = path.stat().st_size if path.exists() else 0
+        else:
+            out[name] = None
+    return out
+
+
 def validate_assets(
     db: Database,
     settings: Settings,
@@ -219,13 +253,16 @@ def validate_assets(
     items, assets = [], {}
     for product in products:
         asset = db.latest_asset(product.sku)
-        if asset is None or not asset["blend_path"]:
+        # Validate what ships: the GLB. Fall back to the .blend for assets without one.
+        path = asset and (asset["glb_path"] or asset["blend_path"])
+        if not path:
             outcomes.append(ValidateOutcome(product.sku, False, error="no generated asset"))
             continue
         assets[product.sku] = asset
-        items.append(
-            {"sku": product.sku, "path": runner.to_blender_path(Path(asset["blend_path"]))}
-        )
+        item = {"sku": product.sku, "path": runner.to_blender_path(Path(path))}
+        if asset["glb_path"] and asset["blend_path"]:
+            item["topology_path"] = runner.to_blender_path(Path(asset["blend_path"]))
+        items.append(item)
     if not items:
         return outcomes
 
@@ -244,8 +281,9 @@ def validate_assets(
                 outcomes.append(ValidateOutcome(product.sku, False, error=error))
                 continue
 
+            facts = {**result.data["facts"], "deliverables": _deliverables(asset)}
             report = evaluate(
-                result.data["facts"],
+                facts,
                 product,
                 settings,
                 asset_id=asset["id"],

@@ -131,3 +131,15 @@ def test_gives_up_after_max_attempts():
     results = runner.run("generate", [{"sku": "A"}])
     assert len(runner.batches) == 3
     assert not results["A"].ok and "crash" in results["A"].error
+
+
+def test_generate_sends_glb_and_optional_thumbnail_paths(db, tmp_path):
+    settings = Settings(output_dir=tmp_path)
+    runner = FakeRunner()
+    generate_assets(db, settings, runner, Metrics(), select_products(db), thumbnails=False)
+    item = next(i for i in runner.calls[0][1] if i["sku"] == "T-1")
+    assert item["glb_path"].endswith("T-1.glb")
+    assert item["thumbnail_path"] is None
+    asset = db.latest_asset("T-1")
+    assert asset["glb_path"].endswith("T-1.glb")
+    assert asset["thumbnail_path"] is None

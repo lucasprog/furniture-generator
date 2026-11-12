@@ -2,6 +2,7 @@
 
 import copy
 import json
+from pathlib import Path
 
 import pytest
 
@@ -36,6 +37,8 @@ GOOD_FACTS = {
     "uv_layers": ["UVMap"],
     "zero_area_uv_faces": 0,
     "material_slots": ["TBL-OAK-160_oak", "TBL-OAK-160_oak"],
+    "source_format": "glb",
+    "deliverables": {"glb": 43152, "thumbnail": 125810},  # added by the host (file sizes)
 }
 
 
@@ -60,7 +63,7 @@ def _failed(report) -> dict[str, object]:
 def test_good_asset_passes_every_check():
     report = evaluate(GOOD_FACTS, _table(), Settings())
     assert report.status == "pass", _failed(report)
-    assert report.summary == {"checks": 10, "errors": 0, "warnings": 0}
+    assert report.summary == {"checks": 11, "errors": 0, "warnings": 0}
     assert report.measured_dimensions_m == {"width": 1.6, "depth": 0.9, "height": 0.75}
 
 
@@ -98,6 +101,7 @@ def test_tolerance_absorbs_float32_noise_and_small_deltas():
         ({"triangle_count": 50_000}, "polycount_within_budget", "Decimate"),
         ({"material_slots": [None]}, "materials_assigned", "Material"),
         ({"mesh_object_count": 3}, "single_mesh_object", "Ctrl+J"),
+        ({"deliverables": {"glb": 0, "thumbnail": 10}}, "deliverables_present", "--force"),
         ({"bbox_min": [-0.8, -0.45, 0.1], "bbox_max": [0.8, 0.45, 0.85]}, "origin_at_floor_center",
          "floor"),
     ],
@@ -145,6 +149,10 @@ def test_validate_pipeline_writes_report_and_statuses(tmp_path):
     settings = Settings(output_dir=tmp_path)
     runner = MeasuringFakeRunner({"TBL-OAK-160": _facts(scale=[1.1, 1.1, 1.1])})
     generate_assets(db, settings, runner, Metrics(), db.list_products())
+    asset = db.latest_asset("TBL-OAK-160")
+    for key in ("glb_path", "thumbnail_path"):  # the fake runner writes no files
+        Path(asset[key]).parent.mkdir(parents=True, exist_ok=True)
+        Path(asset[key]).write_bytes(b"x")
 
     [outcome] = validate_assets(db, settings, runner, Metrics(), db.list_products())
 
@@ -155,9 +163,9 @@ def test_validate_pipeline_writes_report_and_statuses(tmp_path):
     asset = db.latest_asset("TBL-OAK-160")
     assert asset["status"] == "invalid"
     rows = db.asset_checks(asset["id"])
-    assert len(rows) == 10
+    assert len(rows) == 11
     assert {r["check_name"] for r in rows if not r["passed"]} == {"transforms_applied"}
 
     # Re-validating replaces rows instead of duplicating them.
     validate_assets(db, settings, runner, Metrics(), db.list_products())
-    assert len(db.asset_checks(asset["id"])) == 10
+    assert len(db.asset_checks(asset["id"])) == 11

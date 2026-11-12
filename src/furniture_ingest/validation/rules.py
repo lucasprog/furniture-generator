@@ -220,6 +220,20 @@ def check_materials(facts: Facts, product: Product, settings: Settings) -> Check
     )
 
 
+def check_deliverables(facts: Facts, product: Product, settings: Settings) -> CheckResult:
+    files = facts.get("deliverables", {})
+    missing = [name for name, size in files.items() if size == 0]
+    return CheckResult(
+        name="deliverables_present",
+        passed=not missing,
+        message="all output files exist and are non-empty"
+        if not missing
+        else f"missing or empty output file(s): {', '.join(missing)}",
+        suggestion=None if not missing else "re-run `furniture-ingest generate --force <sku>`",
+        details={"bytes": files, "measured_format": facts.get("source_format")},
+    )
+
+
 CHECKS: list[Check] = [
     check_single_object,
     check_dimensions,
@@ -231,6 +245,7 @@ CHECKS: list[Check] = [
     check_polycount,
     check_degenerate,
     check_materials,
+    check_deliverables,
 ]
 
 

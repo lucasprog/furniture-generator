@@ -10,7 +10,7 @@ from typing import Any
 import bmesh
 import bpy
 
-from furniture_ingest.blender_side import layouts, materials, mesh_builder
+from furniture_ingest.blender_side import export, layouts, materials, mesh_builder
 from furniture_ingest.blender_side import measure as measure_mod
 
 
@@ -52,22 +52,51 @@ def generate(item: dict[str, Any]) -> dict[str, Any]:
     bpy.ops.wm.save_as_mainfile(filepath=str(blend_path), compress=True)
     timings["blender.save_blend"] = time.perf_counter() - t
 
+    if item.get("glb_path"):
+        t = time.perf_counter()
+        export.export_glb(obj, item["glb_path"])
+        timings["blender.export_glb"] = time.perf_counter() - t
+
+    engine = None
+    if item.get("thumbnail_path"):
+        t = time.perf_counter()
+        engine = export.render_thumbnail(obj, item["thumbnail_path"])
+        timings["blender.render_thumbnail"] = time.perf_counter() - t
+
     return {
         "part_count": len(parts),
         "triangle_count": mesh_builder.triangle_count(obj),
+        "render_engine": engine,
         "timings": timings,
     }
 
 
 def _open(path: str) -> None:
-    bpy.ops.wm.open_mainfile(filepath=path)
+    """Load an asset: .blend files are opened, .glb files imported into an empty scene."""
+    if path.lower().endswith(".glb"):
+        reset_scene()
+        bpy.ops.import_scene.gltf(filepath=path)
+    else:
+        bpy.ops.wm.open_mainfile(filepath=path)
 
 
 def measure(item: dict[str, Any]) -> dict[str, Any]:
-    """Open a saved asset and report measured facts (no judgment here)."""
+    """Report measured facts about an asset (no judgment here).
+
+    item["path"] is the delivered file (usually the .glb). If item["topology_path"] (the
+    .blend) is given, modeling facts (holes, flipped faces...) are taken from it instead:
+    see measure.TOPOLOGY_KEYS for why a GLB cannot answer those.
+    """
     t = time.perf_counter()
     _open(item["path"])
     facts = measure_mod.measure_scene()
+    facts["source_format"] = "glb" if item["path"].lower().endswith(".glb") else "blend"
+    if item.get("topology_path"):
+        _open(item["topology_path"])
+        topology = measure_mod.measure_scene()
+        for key in measure_mod.TOPOLOGY_KEYS:
+            facts[key] = topology.get(key)
+        facts["topology_source_format"] = "blend"
     return {"facts": facts, "timings": {"blender.measure": time.perf_counter() - t}}
 
 

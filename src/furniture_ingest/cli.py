@@ -97,9 +97,12 @@ def generate(
         list[str] | None, typer.Argument(help="SKUs to generate (default: all not yet generated).")
     ] = None,
     force: Annotated[bool, typer.Option(help="Regenerate every product.")] = False,
+    thumbnails: Annotated[
+        bool, typer.Option(help="Render a PNG thumbnail per asset (slowest step).")
+    ] = True,
     db_path: DbOption = None,
 ) -> None:
-    """Build a procedural 3D model (.blend) for each product with headless Blender."""
+    """Build each product's 3D model in headless Blender: .blend, .glb and thumbnail."""
     settings = Settings.from_env()
     db = _open_db(db_path)
     try:
@@ -115,7 +118,7 @@ def generate(
             raise typer.Exit(1) from exc
 
         metrics = Metrics()
-        outcomes = generate_assets(db, settings, runner, metrics, products)
+        outcomes = generate_assets(db, settings, runner, metrics, products, thumbnails=thumbnails)
     finally:
         db.close()
 

@@ -29,6 +29,9 @@ Pipeline that turns furniture catalog data into validated, procedurally generate
 - Host ↔ Blender contract is JSON files: host writes a job spec, Blender writes a result
   (measured facts). **Blender measures, the host judges**: validation rules live in pure
   Python (`furniture_ingest/validation/`) so they are unit-testable without Blender.
+- Validation measures the **GLB** (what ships) for size/transforms/UVs/materials/polycount,
+  but **topology** (manifold, winding, inside-out shells) on the **.blend**: glTF splits
+  vertices at hard edges/UV seams, and welding by position fuses touching parts.
 - Internal unit is **meters**. Dimensions convention: width = X, depth = Y, height = Z (Blender Z-up).
   Object origin at floor center (bbox min Z = 0).
 - One bad catalog row must never abort a batch: collect errors, log them, persist them, continue.

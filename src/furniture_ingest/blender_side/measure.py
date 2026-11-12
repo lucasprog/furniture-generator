@@ -63,6 +63,19 @@ def _uv_area(face: bmesh.types.BMFace, uv_layer: Any) -> float:
     return abs(area) / 2
 
 
+# Facts about how the mesh was MODELED. A GLB cannot answer these: glTF stores a GPU-ready
+# triangle list whose vertices are split at every hard edge and UV seam, so it has no
+# notion of a connected, closed surface. These keys are measured on the .blend.
+TOPOLOGY_KEYS = (
+    "non_manifold_edges",
+    "loose_vertices",
+    "inconsistent_normal_edges",
+    "shell_count",
+    "inward_shells",
+    "degenerate_faces",
+)
+
+
 def measure_object(obj: bpy.types.Object) -> dict[str, Any]:
     mesh = obj.data
     bm = bmesh.new()
