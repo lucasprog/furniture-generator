@@ -14,6 +14,7 @@ from furniture_ingest.ingest import IngestResult, normalize_batch, read_catalog
 from furniture_ingest.logging import get_logger
 from furniture_ingest.metrics import Metrics
 from furniture_ingest.models import IngestError, Product
+from furniture_ingest.validation import ValidationReport, evaluate
 
 log = get_logger(__name__)
 
@@ -88,6 +89,10 @@ class AssetPaths:
     @property
     def blend(self) -> Path:
         return self.folder / f"{self.sku}.blend"
+
+    @property
+    def report(self) -> Path:
+        return self.folder / "validation_report.json"
 
 
 @dataclass
@@ -178,4 +183,83 @@ def generate_assets(
                     error=result.error,
                 )
             )
+    return outcomes
+
+
+# --------------------------------------------------------------------------- validate
+@dataclass
+class ValidateOutcome:
+    sku: str
+    ok: bool  # measured AND passed every error-level check
+    report: ValidationReport | None = None
+    report_path: Path | None = None
+    error: str | None = None  # Blender could not measure the asset
+
+
+def select_for_validation(
+    db: Database, skus: list[str] | None = None, *, force: bool = False
+) -> list[Product]:
+    if skus:
+        return db.list_products(skus=skus)
+    products = db.list_products(status="generated")
+    if force:
+        products += db.list_products(status="validated") + db.list_products(status="invalid")
+    return sorted(products, key=lambda p: p.sku)
+
+
+def validate_assets(
+    db: Database,
+    settings: Settings,
+    runner: Runner,
+    metrics: Metrics,
+    products: list[Product],
+) -> list[ValidateOutcome]:
+    """Measure each product's latest asset in Blender, judge it, write a JSON report."""
+    outcomes: list[ValidateOutcome] = []
+    items, assets = [], {}
+    for product in products:
+        asset = db.latest_asset(product.sku)
+        if asset is None or not asset["blend_path"]:
+            outcomes.append(ValidateOutcome(product.sku, False, error="no generated asset"))
+            continue
+        assets[product.sku] = asset
+        items.append(
+            {"sku": product.sku, "path": runner.to_blender_path(Path(asset["blend_path"]))}
+        )
+    if not items:
+        return outcomes
+
+    with metrics.stage("validate.blender_measure", items=len(items)):
+        results = runner.run("measure", items)
+
+    with db.transaction(), metrics.stage("validate.judge", items=len(items)):
+        for product in products:
+            if product.sku not in assets:
+                continue
+            asset, result = assets[product.sku], results.get(product.sku)
+            if result is None or not result.ok:
+                error = result.error if result else "no result returned"
+                db.update_asset(asset["id"], status="validation_error", error=error)
+                log.error("asset_measure_failed", sku=product.sku, error=error)
+                outcomes.append(ValidateOutcome(product.sku, False, error=error))
+                continue
+
+            report = evaluate(
+                result.data["facts"],
+                product,
+                settings,
+                asset_id=asset["id"],
+                generator_version=asset["generator_version"],
+            )
+            report_path = AssetPaths.for_sku(settings.output_dir, product.sku).report
+            report_path.parent.mkdir(parents=True, exist_ok=True)
+            report_path.write_text(report.model_dump_json(indent=2), encoding="utf-8")
+
+            status = "validated" if report.passed else "invalid"
+            db.add_asset_checks(product.sku, asset["id"], report.checks)
+            db.update_asset(asset["id"], status=status, report_path=str(report_path))
+            db.set_product_status(product.sku, status)
+            failed = [c.name for c in report.checks if not c.passed]
+            log.info("asset_validated", sku=product.sku, status=report.status, failed=failed)
+            outcomes.append(ValidateOutcome(product.sku, report.passed, report, report_path))
     return outcomes

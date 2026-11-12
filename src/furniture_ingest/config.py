@@ -26,7 +26,7 @@ class Settings:
     # Bounding-box tolerance: a dimension passes if
     # |measured - declared| <= max(abs_tolerance, rel_tolerance * declared).
     bbox_abs_tolerance_m: float = 0.002
-    bbox_rel_tolerance: float = 0.01
+    bbox_rel_tolerance: float = 0.005
     blender_timeout_s: float = 300.0
     blender_retries: int = 2
     poly_budgets: dict[str, int] = field(default_factory=lambda: dict(DEFAULT_POLY_BUDGETS))
@@ -39,7 +39,7 @@ class Settings:
             db_path=Path(env.get("FI_DB_PATH", "var/furniture.db")),
             output_dir=Path(env.get("FI_OUTPUT_DIR", "var/assets")),
             bbox_abs_tolerance_m=float(env.get("FI_BBOX_ABS_TOLERANCE_M", 0.002)),
-            bbox_rel_tolerance=float(env.get("FI_BBOX_REL_TOLERANCE", 0.01)),
+            bbox_rel_tolerance=float(env.get("FI_BBOX_REL_TOLERANCE", 0.005)),
             blender_timeout_s=float(env.get("FI_BLENDER_TIMEOUT_S", 300)),
             blender_retries=int(env.get("FI_BLENDER_RETRIES", 2)),
         )

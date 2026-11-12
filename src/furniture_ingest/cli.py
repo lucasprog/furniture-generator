@@ -14,7 +14,13 @@ from furniture_ingest.db import Database
 from furniture_ingest.ingest import CatalogReadError
 from furniture_ingest.logging import LogFormat, configure_logging, get_logger
 from furniture_ingest.metrics import Metrics
-from furniture_ingest.pipeline import generate_assets, ingest_catalog, select_products
+from furniture_ingest.pipeline import (
+    generate_assets,
+    ingest_catalog,
+    select_for_validation,
+    select_products,
+    validate_assets,
+)
 
 app = typer.Typer(
     help="Catalog data -> validated procedural 3D furniture assets.",
@@ -119,5 +125,49 @@ def generate(
     failed = sum(not o.ok for o in outcomes)
     typer.echo(f"Generated {len(outcomes) - failed}/{len(outcomes)}")
     log.info("generate_finished", failed=failed, metrics=metrics.summary())
+    if failed:
+        raise typer.Exit(1)
+
+
+@app.command()
+def validate(
+    skus: Annotated[
+        list[str] | None, typer.Argument(help="SKUs to validate (default: all generated).")
+    ] = None,
+    force: Annotated[bool, typer.Option(help="Re-validate already validated assets.")] = False,
+    db_path: DbOption = None,
+) -> None:
+    """Measure each generated asset in Blender and check it against the product data."""
+    settings = Settings.from_env()
+    db = _open_db(db_path)
+    try:
+        products = select_for_validation(db, skus, force=force)
+        if not products:
+            typer.echo("Nothing to validate (use --force to re-validate).")
+            return
+        runner = BlenderRunner(settings)
+        try:
+            runner.check_available()
+        except BlenderError as exc:
+            typer.echo(f"Error: {exc}", err=True)
+            raise typer.Exit(1) from exc
+        metrics = Metrics()
+        outcomes = validate_assets(db, settings, runner, metrics, products)
+    finally:
+        db.close()
+
+    for o in outcomes:
+        if o.report is None:
+            typer.echo(f"{o.sku:<16} ERROR {o.error}")
+            continue
+        typer.echo(f"{o.sku:<16} {o.report.status.upper():<5} -> {o.report_path}")
+        for c in o.report.checks:
+            if not c.passed:
+                typer.echo(f"    [{c.severity}] {c.name}: {c.message}")
+                if c.suggestion:
+                    typer.echo(f"        fix: {c.suggestion}")
+    failed = sum(not o.ok for o in outcomes)
+    typer.echo(f"Valid {len(outcomes) - failed}/{len(outcomes)}")
+    log.info("validate_finished", failed=failed, metrics=metrics.summary())
     if failed:
         raise typer.Exit(1)

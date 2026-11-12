@@ -330,3 +330,43 @@ class Database:
             "SELECT * FROM validation_results WHERE stage = 'ingest' AND sku = ? ORDER BY id",
             (sku,),
         ).fetchall()
+
+    # ---------------------------------------------------------------- asset checks
+    def add_asset_checks(self, sku: str, asset_id: int, checks: Iterable[Any]) -> None:
+        """Store one validation_results row per check (stage='asset'). Replaces earlier
+        results for the same asset so re-validating does not duplicate rows."""
+        product_id = self.product_id(sku)
+        now = utcnow()
+        with self.transaction() as tx:
+            tx.execute(
+                "DELETE FROM validation_results WHERE stage = 'asset' AND asset_id = ?",
+                (asset_id,),
+            )
+            tx.executemany(
+                """
+                INSERT INTO validation_results (stage, product_id, asset_id, sku, check_name,
+                    passed, code, message, suggestion, details, created_at)
+                VALUES ('asset', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        product_id,
+                        asset_id,
+                        sku,
+                        c.name,
+                        int(c.passed),
+                        c.severity.value,
+                        c.message,
+                        c.suggestion,
+                        json.dumps(c.details, default=str),
+                        now,
+                    )
+                    for c in checks
+                ],
+            )
+
+    def asset_checks(self, asset_id: int) -> list[sqlite3.Row]:
+        return self.conn.execute(
+            "SELECT * FROM validation_results WHERE stage = 'asset' AND asset_id = ? ORDER BY id",
+            (asset_id,),
+        ).fetchall()
