@@ -107,14 +107,29 @@ class Database:
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.conn.executescript(SCHEMA)
+        self._tx_depth = 0
 
     def close(self) -> None:
         self.conn.close()
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
-        with self.conn:  # commits on success, rolls back on exception
-            yield self.conn
+        """Commit on success, roll back on error. Re-entrant: nested blocks join the
+        outermost one, so a caller can group many small writes into ONE commit
+        (each commit is an fsync, which costs ~0.4 s on a Windows drive mounted in WSL)."""
+        if self._tx_depth:
+            self._tx_depth += 1
+            try:
+                yield self.conn
+            finally:
+                self._tx_depth -= 1
+            return
+        self._tx_depth = 1
+        try:
+            with self.conn:
+                yield self.conn
+        finally:
+            self._tx_depth = 0
 
     # ---------------------------------------------------------------- products
     def upsert_product(self, product: Product) -> int:

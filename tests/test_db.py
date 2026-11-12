@@ -85,3 +85,15 @@ def test_cli_ingest(tmp_path):
 
     missing = runner.invoke(app, ["ingest", str(tmp_path / "nope.json"), "--db", str(db_file)])
     assert missing.exit_code == 1
+
+
+def test_nested_transaction_is_all_or_nothing(db):
+    with pytest.raises(RuntimeError), db.transaction():
+        db.upsert_product(_product(sku="A-1"))  # nested transaction: must not commit alone
+        raise RuntimeError("crash after the first write")
+    assert db.get_product("A-1") is None
+
+    with db.transaction():
+        db.upsert_product(_product(sku="A-1"))
+        db.upsert_product(_product(sku="A-2"))
+    assert len(db.list_products()) == 2

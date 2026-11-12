@@ -8,12 +8,13 @@ from typing import Annotated
 import typer
 
 from furniture_ingest import __version__
+from furniture_ingest.blender import BlenderError, BlenderRunner
 from furniture_ingest.config import Settings
 from furniture_ingest.db import Database
 from furniture_ingest.ingest import CatalogReadError
 from furniture_ingest.logging import LogFormat, configure_logging, get_logger
 from furniture_ingest.metrics import Metrics
-from furniture_ingest.pipeline import ingest_catalog
+from furniture_ingest.pipeline import generate_assets, ingest_catalog, select_products
 
 app = typer.Typer(
     help="Catalog data -> validated procedural 3D furniture assets.",
@@ -82,3 +83,41 @@ def ingest(
         raise typer.Exit(1)
     if strict and rejected:
         raise typer.Exit(2)
+
+
+@app.command()
+def generate(
+    skus: Annotated[
+        list[str] | None, typer.Argument(help="SKUs to generate (default: all not yet generated).")
+    ] = None,
+    force: Annotated[bool, typer.Option(help="Regenerate every product.")] = False,
+    db_path: DbOption = None,
+) -> None:
+    """Build a procedural 3D model (.blend) for each product with headless Blender."""
+    settings = Settings.from_env()
+    db = _open_db(db_path)
+    try:
+        products = select_products(db, skus, force=force)
+        if not products:
+            typer.echo("Nothing to generate (use --force to regenerate everything).")
+            return
+        runner = BlenderRunner(settings)
+        try:
+            runner.check_available()
+        except BlenderError as exc:
+            typer.echo(f"Error: {exc}", err=True)
+            raise typer.Exit(1) from exc
+
+        metrics = Metrics()
+        outcomes = generate_assets(db, settings, runner, metrics, products)
+    finally:
+        db.close()
+
+    for o in outcomes:
+        status = f"ok   {o.triangle_count:>6} tris" if o.ok else f"FAIL {o.error}"
+        typer.echo(f"{o.sku:<16} {status}  (attempts: {o.attempts})")
+    failed = sum(not o.ok for o in outcomes)
+    typer.echo(f"Generated {len(outcomes) - failed}/{len(outcomes)}")
+    log.info("generate_finished", failed=failed, metrics=metrics.summary())
+    if failed:
+        raise typer.Exit(1)

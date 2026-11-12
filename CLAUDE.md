@@ -22,6 +22,10 @@ Pipeline that turns furniture catalog data into validated, procedurally generate
 - `src/furniture_ingest/` is the host package (Python 3.12, may use third-party deps).
 - `src/furniture_ingest/blender_side/` runs **inside Blender**: it may import only `bpy`, `bmesh`,
   `mathutils` and the stdlib, and must be Python 3.11 compatible. It never touches SQLite.
+  Blender imports `furniture_ingest/__init__.py` too, so keep that file free of third-party imports.
+- Never call `bpy.ops.wm.read_factory_settings` per item (reloads add-ons, ~3 s); delete
+  data blocks instead (`actions.reset_scene`).
+- On `/mnt/*` every SQLite commit costs ~0.4 s: group batch writes in one `db.transaction()`.
 - Host ↔ Blender contract is JSON files: host writes a job spec, Blender writes a result
   (measured facts). **Blender measures, the host judges**: validation rules live in pure
   Python (`furniture_ingest/validation/`) so they are unit-testable without Blender.
@@ -30,7 +34,7 @@ Pipeline that turns furniture catalog data into validated, procedurally generate
 - One bad catalog row must never abort a batch: collect errors, log them, persist them, continue.
 
 ## Conventions
-- Code, comments, commits, README: **English**. Chat with the user: Portuguese.
+- Code, comments, commits, README, and chat with the user: **English**.
 - The user is learning bpy / procedural geometry: explain bpy and geometry decisions as we go.
 - Type hints everywhere; pydantic v2 models for data crossing boundaries.
 - Logging: `structlog` via `furniture_ingest.logging.get_logger`; snake_case event names with
