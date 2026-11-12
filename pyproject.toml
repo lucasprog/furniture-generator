@@ -11,13 +11,20 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-api = ["fastapi>=0.115", "uvicorn>=0.30"]
+api = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+]
 
 [project.scripts]
 furniture-ingest = "furniture_ingest.cli:app"
 
 [dependency-groups]
-dev = ["pytest>=8.2", "ruff>=0.6"]
+dev = [
+    "httpx>=0.28.1",
+    "pytest>=8.2",
+    "ruff>=0.6",
+]
 
 [build-system]
 requires = ["hatchling"]

@@ -196,3 +196,19 @@ def report(
         json_out.parent.mkdir(parents=True, exist_ok=True)
         json_out.write_text(json.dumps(data, indent=2), encoding="utf-8")
         typer.echo(f"\nFull report written to {json_out}")
+
+
+@app.command()
+def serve(
+    host: Annotated[str, typer.Option(help="Interface to bind.")] = "127.0.0.1",
+    port: Annotated[int, typer.Option(help="Port to listen on.")] = 8000,
+) -> None:
+    """Start the HTTP API (needs the 'api' extra: uv sync --extra api)."""
+    try:
+        import uvicorn
+
+        from furniture_ingest.api import create_app
+    except ImportError as exc:
+        typer.echo("The API needs extra packages: uv sync --extra api", err=True)
+        raise typer.Exit(1) from exc
+    uvicorn.run(create_app(), host=host, port=port)

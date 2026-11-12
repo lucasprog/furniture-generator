@@ -12,11 +12,12 @@ Pipeline that turns furniture catalog data into validated, procedurally generate
   - A native Linux Blender also works: the runner detects `.exe` and skips conversion.
 
 ## Commands
-- Install: `uv sync`
+- Install: `uv sync --all-extras`
 - Tests (pure, no Blender): `uv run pytest`
 - Blender integration test: `uv run pytest -m blender`
 - Lint/format: `uv run ruff check . && uv run ruff format .`
 - CLI: `uv run furniture-ingest --help` (`ingest`, `generate`, `validate`, `report`)
+- API: `uv sync --extra api && uv run furniture-ingest serve` (OpenAPI docs at `/docs`)
 
 ## Architecture rules
 - `src/furniture_ingest/` is the host package (Python 3.12, may use third-party deps).

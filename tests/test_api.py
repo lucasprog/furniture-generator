@@ -1,0 +1,81 @@
+"""HTTP API tests with a fake Blender runner (no Blender needed)."""
+
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from furniture_ingest.api import create_app
+from furniture_ingest.blender.runner import ItemResult
+from furniture_ingest.config import Settings
+from tests.test_validation import GOOD_FACTS
+
+
+class FakeBlender:
+    """Writes the expected output files and returns measured facts for a 1.6 x 0.9 x 0.75 m
+    table, so the real pipeline code runs end to end."""
+
+    def __init__(self, settings):
+        self.settings = settings
+
+    def to_blender_path(self, path: Path) -> str:
+        return str(path)
+
+    def run(self, action, items):
+        out = {}
+        for item in items:
+            if action == "generate":
+                for key in ("blend_path", "glb_path", "thumbnail_path"):
+                    if item.get(key):
+                        Path(item[key]).parent.mkdir(parents=True, exist_ok=True)
+                        Path(item[key]).write_bytes(b"fake")
+                data = {"triangle_count": 972, "timings": {"blender.build": 0.01}}
+            else:
+                data = {"facts": GOOD_FACTS}
+            out[item["sku"]] = ItemResult(item["sku"], True, 1, data)
+        return out
+
+
+@pytest.fixture
+def client(tmp_path):
+    settings = Settings(db_path=tmp_path / "api.db", output_dir=tmp_path / "assets")
+    with TestClient(create_app(settings, FakeBlender)) as c:
+        yield c
+
+
+TABLE = {"sku": "TBL-OAK-160", "name": "Oak Table", "category": "table",
+         "width": 160, "depth": 90, "height": 75, "unit": "cm", "material": "oak"}  # fmt: skip
+
+
+def test_health(client):
+    assert client.get("/health").json()["status"] == "ok"
+
+
+def test_submit_then_poll_then_download(client):
+    resp = client.post("/products", json=TABLE)
+    assert resp.status_code == 202
+    assert resp.json()["status_url"] == "/products/TBL-OAK-160"
+
+    # TestClient runs background tasks before returning, so processing is done here.
+    status = client.get("/products/TBL-OAK-160").json()
+    assert status["status"] == "validated"
+    assert status["dimensions_m"] == {"width": 1.6, "depth": 0.9, "height": 0.75}
+    assert status["asset"]["failed_checks"] == []
+
+    report = client.get("/products/TBL-OAK-160/report").json()
+    assert report["status"] == "pass"
+    glb = client.get("/products/TBL-OAK-160/glb")
+    assert glb.status_code == 200
+    assert glb.headers["content-type"] == "model/gltf-binary"
+
+
+def test_invalid_product_lists_every_field_error(client):
+    resp = client.post("/products", json={**TABLE, "unit": "furlongs", "height": -1})
+    assert resp.status_code == 422
+    fields = {e["field"]: e["code"] for e in resp.json()["detail"]}
+    assert fields == {"unit": "unsupported", "height": "not_positive"}
+
+
+def test_unknown_sku_and_missing_files(client):
+    assert client.get("/products/NOPE").status_code == 404
+    assert client.get("/products/NOPE/glb").status_code == 404
