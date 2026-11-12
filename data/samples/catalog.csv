@@ -1,0 +1,6 @@
+sku,name,category,width,depth,height,unit,material,color,source_url,shelf_count
+DSK-WHT-120,White Desk,desk,120,60,74,cm,white lacquer,#F2F2F0,https://example.com/catalog/dsk-wht-120,
+SHF-OAK-3,Low Oak Shelf,shelf,1000,350,900,mm,oak,#B08850,https://example.com/catalog/shf-oak-3,3
+SOF-BLU-2S,Blue Loveseat,couch,62,34,33,in,fabric,#2F4A6D,https://example.com/catalog/sof-blu-2s,
+CHR-NEG,Broken Chair,chair,-45,50,80,cm,oak,brown,https://example.com/catalog/chr-neg,
+SHF-TOO-MANY,Shelf Bad Count,shelf,80,30,180,furlongs,pine,,https://example.com/catalog/shf-too-many,40

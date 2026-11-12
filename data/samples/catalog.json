@@ -1,0 +1,80 @@
+{
+  "products": [
+    {
+      "sku": "TBL-OAK-160",
+      "name": "Nordic Oak Dining Table",
+      "category": "Dining Table",
+      "width": 160, "depth": 90, "height": 75, "unit": "cm",
+      "material": "oak", "color": "#B08850",
+      "source_url": "https://example.com/catalog/tbl-oak-160"
+    },
+    {
+      "sku": "TBL-WAL-COFFEE",
+      "name": "Walnut Coffee Table",
+      "category": "coffee table",
+      "dimensions": {"width": 1100, "depth": 600, "height": 420, "unit": "mm"},
+      "material": "walnut", "color": "#5C3A21",
+      "source_url": "https://example.com/catalog/tbl-wal-coffee"
+    },
+    {
+      "sku": "CHR-ASH-01",
+      "name": "Ash Dining Chair",
+      "category": "chair",
+      "width": "45,5", "depth": "52", "height": "82", "unit": "cm",
+      "material": "ash", "color": "#D8C3A0",
+      "source_url": "https://example.com/catalog/chr-ash-01"
+    },
+    {
+      "sku": "CHR-MTL-02",
+      "name": "Black Steel Chair",
+      "category": "chair",
+      "width": 17.7, "depth": 20.1, "height": 31.5, "unit": "in",
+      "material": "metal", "color": "#1E1E1E",
+      "source_url": "https://example.com/catalog/chr-mtl-02"
+    },
+    {
+      "sku": "SHF-PINE-5",
+      "name": "Pine Bookcase 5 Shelves",
+      "category": "bookcase",
+      "width": 80, "depth": 30, "height": 180, "unit": "cm",
+      "material": "pine", "color": "#E3C08D", "shelf_count": 5,
+      "source_url": "https://example.com/catalog/shf-pine-5"
+    },
+    {
+      "sku": "SOF-GRY-3S",
+      "name": "Grey Three-Seater Sofa",
+      "category": "sofa",
+      "width": 2.1, "depth": 0.92, "height": 0.85, "unit": "m",
+      "material": "fabric", "color": "#7A7D80",
+      "source_url": "https://example.com/catalog/sof-gry-3s"
+    },
+    {
+      "sku": "CHR-BAD-UNIT",
+      "name": "Chair Declared In Wrong Unit",
+      "category": "chair",
+      "width": 450, "depth": 520, "height": 900, "unit": "cm",
+      "material": "oak",
+      "source_url": "https://example.com/catalog/chr-bad-unit"
+    },
+    {
+      "sku": "LMP-001",
+      "name": "Floor Lamp",
+      "category": "lamp",
+      "width": 30, "depth": 30, "height": 160, "unit": "cm",
+      "source_url": "https://example.com/catalog/lmp-001"
+    },
+    {
+      "sku": "TBL-NOHEIGHT",
+      "name": "Table Missing Height",
+      "category": "table",
+      "width": 120, "depth": 70, "unit": "cm",
+      "source_url": "not a url"
+    },
+    {
+      "sku": "TBL-OAK-160",
+      "name": "Nordic Oak Dining Table (duplicate row)",
+      "category": "table",
+      "width": 160, "depth": 90, "height": 75, "unit": "cm"
+    }
+  ]
+}
