@@ -12,6 +12,7 @@ from furniture_ingest import __version__
 from furniture_ingest.blender import BlenderError, BlenderRunner
 from furniture_ingest.config import Settings
 from furniture_ingest.db import Database
+from furniture_ingest.html_report import write_html
 from furniture_ingest.ingest import CatalogReadError
 from furniture_ingest.logging import LogFormat, configure_logging, get_logger
 from furniture_ingest.metrics import Metrics
@@ -183,6 +184,12 @@ def report(
     json_out: Annotated[
         Path | None, typer.Option("--json", help="Also write the full report to this JSON file.")
     ] = None,
+    html_out: Annotated[
+        Path | None,
+        typer.Option(
+            "--html", help="Also write a self-contained HTML page (thumbnails, failures, timings)."
+        ),
+    ] = None,
     db_path: DbOption = None,
 ) -> None:
     """Summarize the pipeline: status per product, failures with fixes, stage timings."""
@@ -196,6 +203,9 @@ def report(
         json_out.parent.mkdir(parents=True, exist_ok=True)
         json_out.write_text(json.dumps(data, indent=2), encoding="utf-8")
         typer.echo(f"\nFull report written to {json_out}")
+    if html_out:
+        write_html(data, html_out)
+        typer.echo(f"\nHTML report written to {html_out}")
 
 
 @app.command()

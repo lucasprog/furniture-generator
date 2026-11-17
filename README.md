@@ -30,7 +30,7 @@ its catalog dimensions and validated to match them.*
 | 1. **Ingest** | `furniture-ingest ingest catalog.json catalog.csv` | Products normalized to meters in SQLite; every bad row explained, the batch never aborts |
 | 2. **Generate** | `furniture-ingest generate` | Per product: `.blend`, `.glb`, `thumbnail.png` (headless Blender, one process per batch) |
 | 3. **Validate** | `furniture-ingest validate` | Per product: `validation_report.json` with 11 checks, each failure with a reason and a fix |
-| 4. **Report** | `furniture-ingest report [--json out.json]` | Status per product, failures, rejected rows, timings per stage |
+| 4. **Report** | `furniture-ingest report [--json out.json] [--html out.html]` | Status per product, failures, rejected rows, timings per stage; `--html` writes one self-contained page with thumbnails |
 | (API) | `furniture-ingest serve` | `POST /products`, `GET /products/{sku}`, download GLB/thumbnail/report |
 
 Supported categories: **table** (incl. desk, coffee table), **chair**, **shelf** (bookcase), **sofa** (couch).
@@ -119,8 +119,11 @@ export FI_BLENDER_PATH="/path/to/blender"     # or blender.exe from WSL
 uv run furniture-ingest ingest data/samples/catalog.json data/samples/catalog.csv
 uv run furniture-ingest generate               # --no-thumbnails to skip rendering
 uv run furniture-ingest validate
-uv run furniture-ingest report --json var/report.json
+uv run furniture-ingest report --json var/report.json --html var/report.html
 ```
+
+`var/report.html` opens straight from disk (no server): thumbnails are embedded, failing
+products come first with their fixes, and a bar chart shows where the time per asset goes.
 
 Outputs go to `var/` (gitignored):
 ```

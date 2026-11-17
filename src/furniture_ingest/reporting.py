@@ -18,7 +18,8 @@ def build_report(db: Database) -> dict[str, Any]:
     # Latest asset per product (generated_assets keeps every attempt).
     latest = conn.execute(
         """
-        SELECT p.sku, p.category, p.status AS product_status, a.*
+        SELECT p.sku, p.name, p.category, p.status AS product_status,
+               p.width_m, p.depth_m, p.height_m, a.*
         FROM products p
         LEFT JOIN generated_assets a ON a.id = (
             SELECT MAX(id) FROM generated_assets WHERE product_id = p.id
@@ -29,12 +30,13 @@ def build_report(db: Database) -> dict[str, Any]:
 
     products, stage_times = [], defaultdict(list)
     for row in latest:
-        failed_checks = []
+        failed_checks, checks = [], []
         if row["id"] is not None:
+            checks = db.asset_checks(row["id"])
             failed_checks = [
                 {"check": r["check_name"], "severity": r["code"], "message": r["message"],
                  "suggestion": r["suggestion"]}
-                for r in db.asset_checks(row["id"])
+                for r in checks
                 if not r["passed"]
             ]  # fmt: skip
             for stage, seconds in json.loads(row["timings"] or "{}").items():
@@ -42,7 +44,12 @@ def build_report(db: Database) -> dict[str, Any]:
         products.append(
             {
                 "sku": row["sku"],
+                "name": row["name"],
                 "category": row["category"],
+                "dimensions_m": [row["width_m"], row["depth_m"], row["height_m"]],
+                "generator_version": row["generator_version"],
+                "checks_total": len(checks),
+                "checks_passed": sum(bool(r["passed"]) for r in checks),
                 "status": row["product_status"],
                 "triangles": row["triangle_count"],
                 "attempts": row["attempts"],
