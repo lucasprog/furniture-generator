@@ -1,7 +1,15 @@
-"""Parametric furniture layouts: dimensions in, list of axis-aligned boxes out.
+"""Parametric furniture layouts: dimensions in, list of parts out.
 
-Pure Python on purpose (no bpy): the geometry *decisions* (where each board/leg goes) are
-unit-tested on the host; Blender only turns the boxes into a mesh.
+Pure Python on purpose (no bpy): the geometry *decisions* (where each board/leg goes, which
+radius a turned leg has at which height) are unit-tested on the host; Blender only turns the
+parts into a mesh.
+
+Part shapes:
+  * "box"   - beveled box (Add Cube + Bevel).
+  * "lathe" - a side profile spun 360 degrees around a vertical axis (the Spin tool in Edit
+              Mode, like a wood lathe): round, tapered and turned legs.
+  * "bent"  - a board bent backwards along a parabola (Bisect it into slices, then move the
+              slices): curved chair backrests.
 
 Conventions (meters, Blender Z-up):
   * X = width, Y = depth, Z = height.
@@ -13,10 +21,37 @@ Every layout MUST span that bounding box exactly - that is what the validator ch
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any
 
-GENERATOR_VERSION = "1.0.0"
+GENERATOR_VERSION = "1.1.0"
+
+# Vertices per lathe ring. Must be a multiple of 4 so that there is a vertex exactly at
+# 0, 90, 180 and 270 degrees: those vertices touch the part's bounding box, which keeps the
+# measured size of a round leg equal to its declared square section.
+LATHE_SEGMENTS = 16
+BEND_SLICES = 12  # a bent board is cut into this many slices along X
+
+# Lathe profiles: (t, r) pairs from bottom to top. t = fraction of the part height (0..1),
+# r = fraction of the maximum radius (0..1]. Every profile reaches r = 1 somewhere, so the
+# part fills its bounding box. Heights must strictly increase (no flat steps).
+TAPERED_PROFILE: tuple[tuple[float, float], ...] = ((0.0, 0.6), (1.0, 1.0))
+TURNED_PROFILE: tuple[tuple[float, float], ...] = (
+    (0.00, 0.60),  # foot
+    (0.03, 0.78),  # foot bead
+    (0.06, 0.78),
+    (0.09, 0.55),
+    (0.55, 0.68),  # long slender shaft, widening slowly
+    (0.72, 0.88),  # ring
+    (0.80, 0.88),
+    (0.84, 0.62),  # neck
+    (0.93, 0.78),
+    (0.97, 1.00),  # collar under the square block
+    (1.00, 1.00),
+)
+LEG_PROFILES = {"tapered": TAPERED_PROFILE, "turned": TURNED_PROFILE}
+LEG_STYLES = ("square", *LEG_PROFILES)
 
 
 @dataclass(frozen=True)
@@ -26,10 +61,17 @@ class Part:
     max: tuple[float, float, float]
     role: str = "primary"  # "primary" (main material) or "accent" (legs, frame...)
     bevel: float = 0.002  # edge rounding radius in meters; 0 = sharp
+    shape: str = "box"  # "box" | "lathe" | "bent"
+    profile: tuple[tuple[float, float], ...] = ()  # lathe only, see TURNED_PROFILE
+    bend: float = 0.0  # bent only: how far the board's ends come forward (-Y), meters
 
     @property
     def size(self) -> tuple[float, float, float]:
         return (self.max[0] - self.min[0], self.max[1] - self.min[1], self.max[2] - self.min[2])
+
+    @property
+    def center(self) -> tuple[float, float, float]:
+        return tuple((lo + hi) / 2 for lo, hi in zip(self.min, self.max, strict=True))  # type: ignore[return-value]
 
 
 def box(
@@ -47,8 +89,91 @@ def box(
     return Part(name, lo, hi, role, min(bevel, thinnest * 0.25))
 
 
+def lathe(
+    name: str,
+    center_xy: tuple[float, float],
+    radius: float,
+    z: tuple[float, float],
+    profile: tuple[tuple[float, float], ...],
+    role: str = "accent",
+) -> Part:
+    """Round part spun around a vertical axis; its bounding box is a square of side 2*radius."""
+    cx, cy = center_xy
+    return Part(
+        name,
+        (cx - radius, cy - radius, min(z)),
+        (cx + radius, cy + radius, max(z)),
+        role,
+        bevel=0.0,  # the profile itself shapes the edges; bevel does not apply to a lathe
+        shape="lathe",
+        profile=profile,
+    )
+
+
+def bent_board(
+    name: str,
+    x: tuple[float, float],
+    z: tuple[float, float],
+    back_y: float,
+    thickness: float,
+    bend: float,
+    role: str = "primary",
+    bevel: float = 0.004,
+) -> Part:
+    """Board whose back face is at ``back_y`` in the middle and ``back_y - bend`` at both
+    ends (a parabola), so the board wraps around whoever leans on it."""
+    x0, x1 = min(x), max(x)
+    z0, z1 = min(z), max(z)
+    thinnest = min(x1 - x0, thickness, z1 - z0)
+    return Part(
+        name,
+        (x0, back_y - thickness - bend, z0),
+        (x1, back_y, z1),
+        role,
+        bevel=min(bevel, thinnest * 0.25),
+        shape="bent",
+        bend=bend,
+    )
+
+
+# ------------------------------------------------------------ shape math (used by Blender)
+def lathe_profile(part: Part) -> list[tuple[float, float]]:
+    """The profile in meters: (radius, z) pairs from bottom to top."""
+    r_max = min(part.size[0], part.size[1]) / 2
+    return [(r * r_max, part.min[2] + t * part.size[2]) for t, r in part.profile]
+
+
+def lathe_vertices(part: Part) -> list[tuple[float, float, float]]:
+    """Every vertex of the spun surface, at the same angles Blender's spin produces."""
+    cx, cy, _ = part.center
+    out = []
+    for i in range(LATHE_SEGMENTS):
+        a = 2 * math.pi * i / LATHE_SEGMENTS
+        ca, sa = round(math.cos(a), 12), round(math.sin(a), 12)
+        out += [(cx + r * ca, cy + r * sa, z) for r, z in lathe_profile(part)]
+    return out
+
+
+def bend_offset(part: Part, x: float) -> float:
+    """Y offset of a bent board at ``x``: 0 in the middle, -bend at both ends."""
+    half = part.size[0] / 2
+    u = (x - part.center[0]) / half  # -1 .. 1 across the board
+    return -part.bend * u * u
+
+
+def bent_board_thickness(part: Part) -> float:
+    return part.size[1] - part.bend
+
+
 def _clamp(value: float, low: float, high: float) -> float:
     return max(low, min(high, value))
+
+
+def _leg_style(params: dict[str, Any], default: str) -> str:
+    style = params.get("leg_style") or default
+    if style not in LEG_STYLES:
+        raise ValueError(f"unknown leg_style '{style}', expected one of {LEG_STYLES}")
+    return style
 
 
 # --------------------------------------------------------------------------- table
@@ -61,13 +186,32 @@ def table(w: float, d: float, h: float, params: dict[str, Any]) -> list[Part]:
     hx, hy = w / 2, d / 2
     leg_top = h - top_t
 
+    style = _leg_style(params, default="turned")
+
     parts = [box("top", (-hx, hx), (-hy, hy), (leg_top, h), bevel=0.003)]
     lx0, lx1 = -hx + inset, hx - inset - leg
     ly0, ly1 = -hy + inset, hy - inset - leg
-    for i, (x0, y0) in enumerate([(lx0, ly0), (lx1, ly0), (lx0, ly1), (lx1, ly1)]):
-        parts.append(box(f"leg_{i}", (x0, x0 + leg), (y0, y0 + leg), (0, leg_top), "accent"))
-    # Aprons: boards under the top connecting the legs (stiffness + realism).
     az = (leg_top - apron_h, leg_top)
+    block_bottom = az[0] - 0.015  # square block where the aprons are joined to the leg
+    for i, (x0, y0) in enumerate([(lx0, ly0), (lx1, ly0), (lx0, ly1), (lx1, ly1)]):
+        if style == "square":
+            parts.append(box(f"leg_{i}", (x0, x0 + leg), (y0, y0 + leg), (0, leg_top), "accent"))
+            continue
+        # Turned legs keep a square block at the top (as on a real lathe-turned leg) so the
+        # flat aprons have a flat face to meet; the round part runs from the floor up.
+        parts.append(
+            box(f"leg_{i}_block", (x0, x0 + leg), (y0, y0 + leg), (block_bottom, leg_top), "accent")
+        )
+        parts.append(
+            lathe(
+                f"leg_{i}",
+                (x0 + leg / 2, y0 + leg / 2),
+                leg / 2,
+                (0, block_bottom),
+                LEG_PROFILES[style],
+            )
+        )
+    # Aprons: boards under the top connecting the legs (stiffness + realism).
     ax0, ax1 = lx0 + leg, lx1
     ay0, ay1 = ly0 + leg, ly1
     parts += [
@@ -90,33 +234,46 @@ def chair(w: float, d: float, h: float, params: dict[str, Any]) -> list[Part]:
     hx, hy = w / 2, d / 2
     seat_bottom = seat_h - seat_t
 
+    style = _leg_style(params, default="tapered")
+
     parts = [box("seat", (-hx, hx), (-hy, hy), (seat_bottom, seat_h), bevel=0.004)]
     # Front legs stop under the seat; back legs continue up as the backrest posts.
-    parts.append(box("leg_fl", (-hx, -hx + leg), (-hy, -hy + leg), (0, seat_bottom), "accent"))
-    parts.append(box("leg_fr", (hx - leg, hx), (-hy, -hy + leg), (0, seat_bottom), "accent"))
+    for name, x0 in (("leg_fl", -hx), ("leg_fr", hx - leg)):
+        if style == "square":
+            parts.append(box(name, (x0, x0 + leg), (-hy, -hy + leg), (0, seat_bottom), "accent"))
+        else:
+            parts.append(
+                lathe(
+                    name,
+                    (x0 + leg / 2, -hy + leg / 2),
+                    leg / 2,
+                    (0, seat_bottom),
+                    LEG_PROFILES[style],
+                )  # fmt: skip
+            )
+    # The posts stay square: the backrest is joined to their flat inner faces.
     parts.append(box("post_bl", (-hx, -hx + leg), (hy - leg, hy), (0, h), "accent"))
     parts.append(box("post_br", (hx - leg, hx), (hy - leg, hy), (0, h), "accent"))
-    # Backrest panel between the posts, upper part of the back.
+    # Curved backrest between the posts: its middle bows back toward the rear edge and its
+    # ends come forward by `bend`, wrapping around the sitter's back. The ends stay inside
+    # the posts' depth (bend + 0.15*leg < leg) so the backrest visibly meets the posts.
     back_z0 = seat_h + (h - seat_h) * 0.35
     parts.append(
-        box(
+        bent_board(
             "backrest",
             (-hx + leg, hx - leg),
-            (hy - leg / 2 - back_t / 2, hy - leg / 2 + back_t / 2),
             (back_z0, h - 0.01),
-            bevel=0.004,
+            back_y=hy - leg * 0.15,
+            thickness=back_t,
+            bend=leg * 0.6,
         )
     )
-    # Stretchers between legs at low height.
+    # Stretchers between legs at low height. They run to the leg centers so they still
+    # reach a round leg, whose surface is up to half a leg inside the square footprint.
     sz = (0.12, 0.14)
-    parts.append(
-        box(
-            "stretcher_l", (-hx + leg * 0.25, -hx + leg * 0.75), (-hy + leg, hy - leg), sz, "accent"
-        )
-    )
-    parts.append(
-        box("stretcher_r", (hx - leg * 0.75, hx - leg * 0.25), (-hy + leg, hy - leg), sz, "accent")
-    )
+    sy = (-hy + leg / 2, hy - leg / 2)
+    parts.append(box("stretcher_l", (-hx + leg * 0.25, -hx + leg * 0.75), sy, sz, "accent"))
+    parts.append(box("stretcher_r", (hx - leg * 0.75, hx - leg * 0.25), sy, sz, "accent"))
     return parts
 
 
@@ -180,6 +337,7 @@ def sofa(w: float, d: float, h: float, params: dict[str, Any]) -> list[Part]:
             )
         )
     inset = 0.04
+    style = _leg_style(params, default="tapered")
     for i, (x, y) in enumerate(
         [
             (-hx + inset, -hy + inset),
@@ -188,7 +346,16 @@ def sofa(w: float, d: float, h: float, params: dict[str, Any]) -> list[Part]:
             (hx - inset - leg, hy - inset - leg),
         ]
     ):
-        parts.append(box(f"leg_{i}", (x, x + leg), (y, y + leg), (0, leg_h), "accent", bevel=0.003))
+        if style == "square":
+            parts.append(
+                box(f"leg_{i}", (x, x + leg), (y, y + leg), (0, leg_h), "accent", bevel=0.003)
+            )
+        else:
+            parts.append(
+                lathe(
+                    f"leg_{i}", (x + leg / 2, y + leg / 2), leg / 2, (0, leg_h), LEG_PROFILES[style]
+                )  # fmt: skip
+            )
     return parts
 
 

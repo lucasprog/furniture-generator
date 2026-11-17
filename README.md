@@ -60,9 +60,10 @@ flowchart LR
    plain Python (`validation/rules.py`), so rules are unit-tested in milliseconds and can change
    without touching Blender code.
 2. **Geometry decisions are pure Python too.** Each furniture "recipe" (`blender_side/layouts.py`)
-   turns dimensions into a list of axis-aligned boxes, with no `bpy`. A grid test generates every
-   category at the min/mid/max of its plausible range (27 combinations each) and asserts the result
-   spans the declared bounding box *exactly*. This caught a real bug: a chair backrest that stuck
+   turns dimensions into a list of parts (boxes, lathe-turned legs, bent boards), with no `bpy`.
+   Even the exact vertex positions of a round leg are computed there. A grid test generates every
+   category at the min/mid/max of its plausible range (27 combinations each, every leg style) and
+   asserts the result spans the declared bounding box *exactly*. This caught a real bug: a chair backrest that stuck
    2.5 mm out of the declared depth on narrow chairs.
 3. **Host and Blender talk through JSON files.** The host writes `job.json`, Blender writes
    `result.json` atomically. One Blender process handles a whole batch (startup costs seconds),
@@ -97,7 +98,7 @@ src/furniture_ingest/
 ├── blender/runner.py   # subprocess runner: WSL paths, timeout, retries
 └── blender_side/       # runs INSIDE Blender (Python 3.11, bpy only)
     ├── layouts.py      #   parametric recipes (pure Python, unit-tested)
-    ├── mesh_builder.py #   bmesh: boxes, bevel, normals, UVs, shading
+    ├── mesh_builder.py #   bmesh: boxes, lathe, bend, normals, UVs
     ├── materials.py    #   Principled BSDF presets, sRGB → linear
     ├── export.py       #   GLB export + thumbnail studio
     ├── measure.py      #   facts for validation
@@ -165,11 +166,14 @@ Each script step corresponds to something a Blender artist does by hand:
 | By hand in Blender | In code |
 |---|---|
 | Add a cube, type exact sizes in the N panel | `layouts.py` computes every board/leg from W×D×H; `bmesh.ops.create_cube(matrix=...)` places it |
+| Draw half a leg's silhouette, Edit Mode → **Spin** 360°, fill the ends (`F`) | `bmesh.ops.spin(steps=16, use_merge=True)` on a profile from `layouts.py`, then `bmesh.ops.holes_fill`: turned table legs, tapered chair/sofa legs |
+| **Bisect** a board into slices, then move each slice back | `bmesh.ops.bisect_plane` ×11, then each vertex moved along a parabola: the curved chair backrest |
 | `Ctrl+A` → Apply Scale | Not needed: vertices are created at real size, so object scale stays (1, 1, 1) |
 | Edit Mode → `Ctrl+B` bevel 2 mm | `bmesh.ops.bevel(offset=…, segments=2)`, which cuts inward so the bounding box is unchanged |
 | `Shift+N` Recalculate Outside | `bmesh.ops.recalc_face_normals` |
 | Shade Auto Smooth 30° | `mesh.shade_smooth()` + `mesh.set_sharp_from_angle(30°)` (Blender 4.1+ API) |
 | `U` → Cube Projection | World-space box projection: 1 UV unit = 1 m, the same texel density on every part |
+| `U` → Cylinder Projection | Round legs: U = angle × radius, V = height (still meters), with the wrap-around seam fixed |
 | Principled BSDF color/roughness/metallic | Material presets; catalog hex colors converted **sRGB → linear** |
 | File → Export glTF Binary | `export_scene.gltf(export_format="GLB", export_yup=True, export_extras=True)` |
 
@@ -299,8 +303,10 @@ writer); a production deployment would use a job queue and workers instead.
 
 ## Limitations and next steps
 
-- **Geometry is boxes only.** Turned legs, curved backs and tufted cushions would need curves,
-  `bmesh.ops.spin`/`screw`, or Geometry Nodes driven by the same parameters.
+- **Limited shape vocabulary.** Boxes, lathe-turned legs and bent boards (`leg_style`:
+  `square`/`tapered`/`turned`, chosen per category; not yet a catalog column). Cabriole legs,
+  tufted cushions or carved details would need curves, `bmesh.ops.screw`, or Geometry Nodes
+  driven by the same parameters.
 - **Solid PBR materials only.** Wood grain would need image textures baked for glTF (procedural
   shader nodes don't survive glTF export).
 - **One generator per category.** Real catalogs need variants (pedestal tables, L-shaped sofas)
