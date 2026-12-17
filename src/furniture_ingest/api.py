@@ -9,23 +9,28 @@ production deployment would replace this with a job queue (Celery/RQ/SQS) and wo
 
 from __future__ import annotations
 
+import io
 import json
 import threading
+import zipfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 
 from furniture_ingest import __version__
 from furniture_ingest.blender import BlenderRunner
 from furniture_ingest.config import Settings
 from furniture_ingest.db import Database
 from furniture_ingest.ingest import normalize_record
+from furniture_ingest.ingest.normalize import PLAUSIBLE_RANGES
 from furniture_ingest.logging import get_logger
 from furniture_ingest.metrics import Metrics
+from furniture_ingest.models import Category
 from furniture_ingest.pipeline import Runner, generate_assets, validate_assets
+from furniture_ingest.units import Unit
 
 log = get_logger(__name__)
 
@@ -37,8 +42,11 @@ def process_product(sku: str, settings: Settings, runner: Runner, lock: threadin
         try:
             products = db.list_products(skus=[sku])
             metrics = Metrics()
+            # Intermediate statuses let a client (the web panel) show progress while polling.
+            db.set_product_status(sku, "generating")
             generated = generate_assets(db, settings, runner, metrics, products)
             if generated and generated[0].ok:
+                db.set_product_status(sku, "validating")
                 validate_assets(db, settings, runner, metrics, products)
             log.info("api_job_finished", sku=sku, status=db.product_status(sku))
         except Exception:  # noqa: BLE001 - a background job must record, not crash
@@ -73,6 +81,18 @@ def create_app(
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
+
+    @app.get("/options")
+    def options() -> dict[str, Any]:
+        """What a form needs to offer valid choices: categories, units, plausible sizes."""
+        return {
+            "categories": [c.value for c in Category],
+            "units": [u.value for u in Unit],
+            "plausible_ranges_m": {
+                category.value: {dim: list(bounds) for dim, bounds in ranges.items()}
+                for category, ranges in PLAUSIBLE_RANGES.items()
+            },
+        }
 
     @app.post("/products", status_code=202)
     def submit_product(record: dict[str, Any], background: BackgroundTasks) -> dict[str, Any]:
@@ -134,6 +154,7 @@ def create_app(
                 ],  # fmt: skip
                 "links": {
                     "glb": f"/products/{sku}/glb",
+                    "obj": f"/products/{sku}/obj",
                     "thumbnail": f"/products/{sku}/thumbnail",
                     "report": f"/products/{sku}/report",
                 },
@@ -147,6 +168,28 @@ def create_app(
     @app.get("/products/{sku}/glb")
     def product_glb(sku: str) -> FileResponse:
         return asset_file(sku, "glb_path", "model/gltf-binary")
+
+    @app.get("/products/{sku}/obj")
+    def product_obj(sku: str) -> Response:
+        """The OBJ and its .mtl (materials) in one zip: an .obj alone would lose its colors."""
+        db = open_db()
+        try:
+            asset = db.latest_asset(sku)
+        finally:
+            db.close()
+        obj_path = Path(asset["obj_path"]) if asset and asset["obj_path"] else None
+        if obj_path is None or not obj_path.exists():
+            raise HTTPException(404, f"no obj for '{sku}' yet")
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+            for path in (obj_path, obj_path.with_suffix(".mtl")):
+                if path.exists():
+                    archive.write(path, arcname=path.name)
+        return Response(
+            buffer.getvalue(),
+            media_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{sku}_obj.zip"'},
+        )
 
     @app.get("/products/{sku}/thumbnail")
     def product_thumbnail(sku: str) -> FileResponse:

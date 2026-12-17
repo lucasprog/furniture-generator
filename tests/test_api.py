@@ -1,5 +1,7 @@
 """HTTP API tests with a fake Blender runner (no Blender needed)."""
 
+import io
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -29,6 +31,8 @@ class FakeBlender:
                     if item.get(key):
                         Path(item[key]).parent.mkdir(parents=True, exist_ok=True)
                         Path(item[key]).write_bytes(b"fake")
+                if item.get("obj_path"):  # Blender writes the material library next to it
+                    Path(item["obj_path"]).with_suffix(".mtl").write_text("newmtl oak\n")
                 data = {"triangle_count": 972, "timings": {"blender.build": 0.01}}
             else:
                 data = {"facts": GOOD_FACTS}
@@ -68,6 +72,21 @@ def test_submit_then_poll_then_download(client):
     assert glb.status_code == 200
     assert glb.headers["content-type"] == "model/gltf-binary"
 
+    assert status["asset"]["links"]["obj"] == "/products/TBL-OAK-160/obj"
+    obj = client.get("/products/TBL-OAK-160/obj")
+    assert obj.status_code == 200
+    assert obj.headers["content-type"] == "application/zip"
+    assert "TBL-OAK-160_obj.zip" in obj.headers["content-disposition"]
+    names = zipfile.ZipFile(io.BytesIO(obj.content)).namelist()
+    assert sorted(names) == ["TBL-OAK-160.mtl", "TBL-OAK-160.obj"]
+
+
+def test_options_lists_form_choices(client):
+    options = client.get("/options").json()
+    assert options["categories"] == ["table", "chair", "shelf", "sofa"]
+    assert "cm" in options["units"]
+    assert options["plausible_ranges_m"]["table"]["height"] == [0.3, 1.2]
+
 
 def test_invalid_product_lists_every_field_error(client):
     resp = client.post("/products", json={**TABLE, "unit": "furlongs", "height": -1})
@@ -79,3 +98,4 @@ def test_invalid_product_lists_every_field_error(client):
 def test_unknown_sku_and_missing_files(client):
     assert client.get("/products/NOPE").status_code == 404
     assert client.get("/products/NOPE/glb").status_code == 404
+    assert client.get("/products/NOPE/obj").status_code == 404
