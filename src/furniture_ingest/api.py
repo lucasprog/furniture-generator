@@ -19,6 +19,7 @@ from typing import Any
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.responses import FileResponse, Response
+from fastapi.staticfiles import StaticFiles
 
 from furniture_ingest import __version__
 from furniture_ingest.blender import BlenderRunner
@@ -194,5 +195,13 @@ def create_app(
     @app.get("/products/{sku}/thumbnail")
     def product_thumbnail(sku: str) -> FileResponse:
         return asset_file(sku, "thumbnail_path", "image/png")
+
+    # The web panel. Mounted LAST: the API routes above are matched first, and every other
+    # path (/, /assets/...) falls through to the built React files.
+    if (settings.web_dir / "index.html").exists():
+        app.mount("/", StaticFiles(directory=settings.web_dir, html=True), name="web")
+        log.info("web_panel_enabled", web_dir=str(settings.web_dir))
+    else:
+        log.info("web_panel_not_built", hint="run `npm install && npm run build` in web/")
 
     return app

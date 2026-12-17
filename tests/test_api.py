@@ -99,3 +99,20 @@ def test_unknown_sku_and_missing_files(client):
     assert client.get("/products/NOPE").status_code == 404
     assert client.get("/products/NOPE/glb").status_code == 404
     assert client.get("/products/NOPE/obj").status_code == 404
+
+
+def test_web_panel_served_when_built(tmp_path):
+    web = tmp_path / "dist"
+    web.mkdir()
+    (web / "index.html").write_text("<div id=root></div>")
+    settings = Settings(db_path=tmp_path / "a.db", output_dir=tmp_path / "out", web_dir=web)
+    with TestClient(create_app(settings, FakeBlender)) as c:
+        assert "id=root" in c.get("/").text
+        assert c.get("/health").json()["status"] == "ok"  # API routes still win
+
+
+def test_no_web_panel_when_not_built(tmp_path):
+    settings = Settings(db_path=tmp_path / "a.db", output_dir=tmp_path / "out",
+                        web_dir=tmp_path / "missing")  # fmt: skip
+    with TestClient(create_app(settings, FakeBlender)) as c:
+        assert c.get("/").status_code == 404

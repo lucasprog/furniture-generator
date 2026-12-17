@@ -20,6 +20,7 @@ its catalog dimensions and validated to match them.*
 - [Validation](#validation)
 - [Operations: logging, retries, metrics, tests](#operations-logging-retries-metrics-tests)
 - [HTTP API](#http-api)
+- [Web panel](#web-panel)
 - [Limitations and next steps](#limitations-and-next-steps)
 - [How I used AI](#how-i-used-ai)
 
@@ -28,10 +29,11 @@ its catalog dimensions and validated to match them.*
 | Step | Command | Output |
 |---|---|---|
 | 1. **Ingest** | `furniture-ingest ingest catalog.json catalog.csv` | Products normalized to meters in SQLite; every bad row explained, the batch never aborts |
-| 2. **Generate** | `furniture-ingest generate` | Per product: `.blend`, `.glb`, `thumbnail.png` (headless Blender, one process per batch) |
+| 2. **Generate** | `furniture-ingest generate` | Per product: `.blend`, `.glb`, `.obj` + `.mtl`, `thumbnail.png` (headless Blender, one process per batch) |
 | 3. **Validate** | `furniture-ingest validate` | Per product: `validation_report.json` with 11 checks, each failure with a reason and a fix |
 | 4. **Report** | `furniture-ingest report [--json out.json] [--html out.html]` | Status per product, failures, rejected rows, timings per stage; `--html` writes one self-contained page with thumbnails |
-| (API) | `furniture-ingest serve` | `POST /products`, `GET /products/{sku}`, download GLB/thumbnail/report |
+| (API) | `furniture-ingest serve` | `POST /products`, `GET /products/{sku}`, download GLB/OBJ/thumbnail/report |
+| (Panel) | `furniture-ingest serve` → http://127.0.0.1:8000/ | React form: type dimensions, **Generate model**, preview in 3D, download the OBJ |
 
 Supported categories: **table** (incl. desk, coffee table), **chair**, **shelf** (bookcase), **sofa** (couch).
 Units: **m, cm, mm, in** (decimal commas like `"45,5"` accepted).
@@ -100,10 +102,11 @@ src/furniture_ingest/
     ├── layouts.py      #   parametric recipes (pure Python, unit-tested)
     ├── mesh_builder.py #   bmesh: boxes, lathe, bend, normals, UVs
     ├── materials.py    #   Principled BSDF presets, sRGB → linear
-    ├── export.py       #   GLB export + thumbnail studio
+    ├── export.py       #   GLB + OBJ export, thumbnail studio
     ├── measure.py      #   facts for validation
     ├── actions.py      #   generate / measure / inject_defects
     └── entry.py        #   `blender -b -P entry.py -- job.json`
+web/                    # React + TypeScript panel (Vite); built to web/dist, served by FastAPI
 ```
 
 ## How to run
@@ -298,11 +301,35 @@ curl localhost:8000/products/API-SHELF-4
 # {"status": "validated", "asset": {"triangle_count": 876, "failed_checks": [], "links": {...}}, ...}
 
 curl -o shelf.glb localhost:8000/products/API-SHELF-4/glb
+curl -o shelf_obj.zip localhost:8000/products/API-SHELF-4/obj   # .obj + .mtl (materials)
 ```
+
+`GET /options` lists categories, units and each category's plausible size range (used by the
+web panel). While a job runs, the status moves `queued → generating → validating →
+validated | invalid` (or `generation_failed`).
 
 Invalid records get a `422` listing every field error with its suggestion. Valid records are
 processed in a background task. A lock serializes Blender runs (heavy, and SQLite has one
 writer); a production deployment would use a job queue and workers instead.
+
+## Web panel
+
+A small React app (Vite + TypeScript, in `web/`) on top of the HTTP API: pick a category,
+type width/depth/height in m, cm, mm or in, choose a material and color, press
+**Generate model**. The page polls the job, then shows the thumbnail, a rotatable 3D
+preview of the GLB (`<model-viewer>`), the validation result, and **Download OBJ** (a zip
+with `.obj` + `.mtl`) / **Download GLB**. Invalid input is shown next to its field, with
+the API's suggestion (e.g. *"value is plausible if the unit is 'cm' instead of 'm'"*).
+
+```bash
+cd web && npm install && npm run build && cd ..   # once, and after changing web/
+uv run furniture-ingest serve                     # panel at http://127.0.0.1:8000/
+```
+
+For frontend work, run `npm run dev` in `web/` (http://localhost:5173, hot reload) next to
+`furniture-ingest serve`; Vite forwards API calls to port 8000, so no CORS setup is needed.
+React instead of Next.js: the backend already exists, so Next's server side would only add a
+second server to run. The built panel is static files served by FastAPI.
 
 ## Limitations and next steps
 
