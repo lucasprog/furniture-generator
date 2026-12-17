@@ -4,7 +4,13 @@ import itertools
 
 import pytest
 
-from furniture_ingest.blender_side.layouts import LAYOUTS, bounds, build_layout
+from furniture_ingest.blender_side.layouts import (
+    LAYOUTS,
+    LEG_STYLES,
+    VARIANTS,
+    bounds,
+    build_layout,
+)
 from furniture_ingest.ingest.normalize import PLAUSIBLE_RANGES
 from furniture_ingest.models import Category
 
@@ -65,7 +71,6 @@ def test_unknown_category():
 from furniture_ingest.blender_side.layouts import (  # noqa: E402
     LATHE_SEGMENTS,
     LEG_PROFILES,
-    LEG_STYLES,
     bend_offset,
     bent_board_thickness,
     lathe_vertices,
@@ -131,3 +136,57 @@ def test_chair_backrest_bends_but_still_meets_the_posts(category, dims):
 def test_unknown_leg_style():
     with pytest.raises(ValueError, match="leg_style"):
         build_layout("table", 1.2, 0.8, 0.75, {"leg_style": "cabriole"})
+
+
+# --------------------------------------------------------------------------- variants
+CHAIR_DIMS = _dimension_grid(Category.CHAIR)
+
+
+def test_every_category_has_a_default_variant():
+    assert set(VARIANTS) == {c.value for c in Category}
+    assert all(len(v) >= 1 for v in VARIANTS.values())
+    assert VARIANTS["chair"] == ("classic", "armchair")
+
+
+@pytest.mark.parametrize("style", LEG_STYLES)
+@pytest.mark.parametrize("dims", CHAIR_DIMS)
+def test_armchair_spans_bounding_box_with_every_leg_style(dims, style):
+    w, d, h = dims
+    parts = build_layout("chair", w, d, h, {"variant": "armchair", "leg_style": style})
+    lo, hi = bounds(parts)
+    assert lo == pytest.approx((-w / 2, -d / 2, 0.0), abs=1e-9)
+    assert hi == pytest.approx((w / 2, d / 2, h), abs=1e-9)
+    for part in parts:  # solid parts whose rounded edges fit (as in the grid test above)
+        assert all(s > 0.001 for s in part.size), part.name
+        assert part.bevel < min(part.size) / 2, part.name
+
+
+@pytest.mark.parametrize("dims", CHAIR_DIMS)
+def test_armrests_sit_on_the_seat_and_reach_the_posts(dims):
+    parts = {p.name: p for p in build_layout("chair", *dims, {"variant": "armchair"})}
+    seat, back = parts["seat"], parts["backrest"]
+    for side in ("l", "r"):
+        support, rail, post = (
+            parts[f"arm_support_{side}"],
+            parts[f"arm_{side}"],
+            parts[f"post_b{side}"],
+        )
+        assert support.min[2] == pytest.approx(seat.max[2])  # stands on the seat
+        assert support.max[2] == pytest.approx(rail.min[2])  # carries the rail
+        assert rail.max[1] == pytest.approx(post.min[1])  # rail meets the back post
+        assert rail.max[2] < post.max[2]  # elbows below the top of the backrest
+        # Same X column as the post, so the rail never cuts into the backrest.
+        assert (rail.min[0], rail.max[0]) == pytest.approx((post.min[0], post.max[0]))
+        assert rail.max[0] <= back.min[0] + 1e-9 or rail.min[0] >= back.max[0] - 1e-9
+
+
+def test_classic_chair_is_the_default_and_has_no_arms():
+    default = build_layout("chair", 0.5, 0.5, 0.9, {})
+    classic = build_layout("chair", 0.5, 0.5, 0.9, {"variant": "classic"})
+    assert default == classic
+    assert not any(p.name.startswith("arm") for p in default)
+
+
+def test_unknown_variant():
+    with pytest.raises(ValueError, match="variant 'rocking'"):
+        build_layout("chair", 0.5, 0.5, 0.9, {"variant": "rocking"})

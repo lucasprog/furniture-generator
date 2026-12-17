@@ -143,3 +143,15 @@ def test_generate_sends_glb_and_optional_thumbnail_paths(db, tmp_path):
     asset = db.latest_asset("T-1")
     assert asset["glb_path"].endswith("T-1.glb")
     assert asset["thumbnail_path"] is None
+
+
+def test_variant_and_leg_style_reach_blender():
+    from furniture_ingest.models import Product
+    from furniture_ingest.pipeline import generation_params
+
+    record = {"sku": "AC-1", "name": "Armchair", "category": "chair", "unit": "cm",
+              "width": 60, "depth": 55, "height": 90, "variant": "armchair",
+              "leg_style": "turned"}  # fmt: skip
+    product = normalize_record(record, source_file="f", source_row=1)
+    assert isinstance(product, Product)
+    assert generation_params(product)["params"] == {"variant": "armchair", "leg_style": "turned"}

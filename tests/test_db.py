@@ -97,3 +97,40 @@ def test_nested_transaction_is_all_or_nothing(db):
         db.upsert_product(_product(sku="A-1"))
         db.upsert_product(_product(sku="A-2"))
     assert len(db.list_products()) == 2
+
+
+def test_variant_and_leg_style_roundtrip(db):
+    record = {"category": "chair", "width": 60, "depth": 55, "height": 90,
+              "variant": "armchair", "leg_style": "square"}  # fmt: skip
+    db.upsert_product(_product(**record))
+    stored = db.get_product("T-1")
+    assert (stored.variant, stored.leg_style) == ("armchair", "square")
+
+
+def test_old_database_gets_new_columns(tmp_path):
+    """A database created before variant/leg_style/obj/fbx existed is upgraded in place."""
+    import sqlite3
+
+    path = tmp_path / "old.db"
+    Database(path).close()
+    old = sqlite3.connect(path)  # turn it back into the old schema
+    old.executescript(
+        "ALTER TABLE products DROP COLUMN variant;"
+        "ALTER TABLE products DROP COLUMN leg_style;"
+        "ALTER TABLE generated_assets DROP COLUMN obj_path;"
+        "ALTER TABLE generated_assets DROP COLUMN fbx_path;"
+    )
+    old.close()
+    database = Database(path)
+    try:
+        expected = [
+            ("products", "variant"),
+            ("products", "leg_style"),
+            ("generated_assets", "obj_path"),
+            ("generated_assets", "fbx_path"),
+        ]
+        for table, column in expected:
+            names = {r["name"] for r in database.conn.execute(f"PRAGMA table_info({table})")}
+            assert column in names, (table, column)
+    finally:
+        database.close()

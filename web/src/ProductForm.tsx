@@ -40,11 +40,17 @@ export function ProductForm({ options, busy, errors, onSubmit }: Props) {
   const [color, setColor] = useState('#8b5a2b')
   const [shelves, setShelves] = useState('4')
   const [name, setName] = useState('')
+  const [variant, setVariant] = useState(options.variants.table[0])
+  const [legStyle, setLegStyle] = useState('') // '' = the recipe's own default
+
+  const variants = options.variants[category]
+  const hasLegs = options.leg_style_categories.includes(category)
 
   const errorFor = (field: string) => errors.find((e) => e.field === field)
 
   function changeCategory(next: Category) {
     setCategory(next)
+    setVariant(options.variants[next][0])
     // Fill in a typical size for the new category, in the unit currently selected.
     const cm = DEFAULT_SIZE_CM[next]
     const factor = TO_METERS.cm / TO_METERS[unit]
@@ -82,6 +88,8 @@ export function ProductForm({ options, busy, errors, onSubmit }: Props) {
       material,
       ...(useColor ? { color } : {}),
       ...(category === 'shelf' ? { shelf_count: parseInt(shelves, 10) } : {}),
+      variant,
+      ...(hasLegs && legStyle ? { leg_style: legStyle } : {}),
     })
   }
 
@@ -97,6 +105,18 @@ export function ProductForm({ options, busy, errors, onSubmit }: Props) {
           ))}
         </select>
       </label>
+
+      {variants.length > 1 && (
+        <label className={errorFor('variant') ? 'invalid' : ''}>
+          Variant
+          <select value={variant} onChange={(e) => setVariant(e.target.value)}>
+            {variants.map((v) => (
+              <option key={v} value={v}>{v}</option>
+            ))}
+          </select>
+          {errorFor('variant') && <FieldMessage error={errorFor('variant')!} />}
+        </label>
+      )}
 
       <label>
         Name <span className="hint">optional</span>
@@ -155,6 +175,19 @@ export function ProductForm({ options, busy, errors, onSubmit }: Props) {
         {!useColor && <span className="hint">material's default</span>}
       </label>
 
+      {hasLegs && (
+        <label className={errorFor('leg_style') ? 'invalid' : ''}>
+          Leg style
+          <select value={legStyle} onChange={(e) => setLegStyle(e.target.value)}>
+            <option value="">default for a {category}</option>
+            {options.leg_styles.map((s) => (
+              <option key={s} value={s}>{s}</option>
+            ))}
+          </select>
+          {errorFor('leg_style') && <FieldMessage error={errorFor('leg_style')!} />}
+        </label>
+      )}
+
       {category === 'shelf' && (
         <label className={errorFor('shelf_count') ? 'invalid' : ''}>
           Shelves <span className="hint">1–12</span>
@@ -165,7 +198,7 @@ export function ProductForm({ options, busy, errors, onSubmit }: Props) {
       )}
 
       {errors
-        .filter((e) => !['width', 'depth', 'height', 'unit', 'shelf_count'].includes(e.field))
+        .filter((e) => !['width', 'depth', 'height', 'unit', 'shelf_count', 'variant', 'leg_style'].includes(e.field))
         .map((e) => <FieldMessage key={e.field + e.code} error={e} />)}
 
       <button type="submit" disabled={busy}>

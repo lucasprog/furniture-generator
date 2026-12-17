@@ -194,6 +194,31 @@ deterministically.
 
 ![Sofa thumbnail](docs/images/sofa-thumbnail.png)
 
+### Variants and leg styles
+
+Each category has one or more **variants** (recipes), chosen per product with optional catalog
+fields:
+
+| Field | Values | Default |
+|---|---|---|
+| `variant` | chair: `classic`, `armchair`; table/shelf/sofa: `standard` | the first one |
+| `leg_style` | `square`, `tapered`, `turned` (table, chair, sofa; a shelf has no legs) | table `turned`, chair/sofa `tapered` |
+
+```json
+{"sku": "AC-62", "name": "Walnut Armchair", "category": "chair", "variant": "armchair",
+ "leg_style": "turned", "width": 62, "depth": 58, "height": 88, "unit": "cm", "material": "walnut"}
+```
+
+![Armchair with turned legs](docs/images/armchair-turned.png)
+
+**Adding a variant** is one function and one line: write a recipe in `layouts.py` (dimensions
+in, list of parts out; it may reuse another recipe, as `armchair()` adds two armrests to
+`chair()`), then register it in `LAYOUTS`. Ingestion, `GET /options` and the web panel all
+read their choices from that table. The recipe must span the declared bounding box exactly;
+the pure-Python tests check every variant × leg style over the whole plausible size range.
+A **new category** additionally needs a `Category` value with aliases (`models.py`), plausible
+size ranges (`normalize.py`) and a triangle budget (`config.py`).
+
 ## Validation
 
 Eleven checks per asset. Failures marked *error* block the asset; *warnings* are reported only.
@@ -342,14 +367,13 @@ second server to run. The built panel is static files served by FastAPI.
 
 ## Limitations and next steps
 
-- **Limited shape vocabulary.** Boxes, lathe-turned legs and bent boards (`leg_style`:
-  `square`/`tapered`/`turned`, chosen per category; not yet a catalog column). Cabriole legs,
+- **Limited shape vocabulary.** Boxes, lathe-turned legs and bent boards. Cabriole legs,
   tufted cushions or carved details would need curves, `bmesh.ops.screw`, or Geometry Nodes
   driven by the same parameters.
 - **Solid PBR materials only.** Wood grain would need image textures baked for glTF (procedural
   shader nodes don't survive glTF export).
-- **One generator per category.** Real catalogs need variants (pedestal tables, L-shaped sofas)
-  chosen from product attributes or images.
+- **Few variants.** Only chairs have two recipes so far; pedestal tables or L-shaped sofas
+  would be more entries in `LAYOUTS`, and could be chosen from product images.
 - **Single node.** SQLite + an in-process lock. Next: Postgres, a queue (SQS/RQ/Celery), and
   Blender workers in containers (the runner already supports a Linux Blender and a Workbench
   fallback for GPU-less rendering).

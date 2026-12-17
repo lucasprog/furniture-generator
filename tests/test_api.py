@@ -91,6 +91,18 @@ def test_options_lists_form_choices(client):
     assert options["categories"] == ["table", "chair", "shelf", "sofa"]
     assert "cm" in options["units"]
     assert options["plausible_ranges_m"]["table"]["height"] == [0.3, 1.2]
+    assert options["variants"]["chair"] == ["classic", "armchair"]
+    assert options["leg_styles"] == ["square", "tapered", "turned"]
+    assert "shelf" not in options["leg_style_categories"]
+
+
+def test_armchair_variant_is_stored_and_reported(client):
+    chair = {"sku": "AC-1", "name": "Armchair", "category": "chair", "width": 60,
+             "depth": 55, "height": 90, "unit": "cm", "variant": "armchair",
+             "leg_style": "turned"}  # fmt: skip
+    assert client.post("/products", json=chair).status_code == 202
+    status = client.get("/products/AC-1").json()
+    assert (status["variant"], status["leg_style"]) == ("armchair", "turned")
 
 
 def test_invalid_product_lists_every_field_error(client):

@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS products (
     material     TEXT NOT NULL,
     color        TEXT,
     shelf_count  INTEGER,
+    variant      TEXT,
+    leg_style    TEXT,
     status       TEXT NOT NULL DEFAULT 'ingested',
     created_at   TEXT NOT NULL,
     updated_at   TEXT NOT NULL
@@ -112,15 +114,22 @@ class Database:
         self._migrate()
         self._tx_depth = 0
 
+    # Columns added after the first release (all TEXT, nullable), per table.
+    _ADDED_COLUMNS: dict[str, tuple[str, ...]] = {
+        "products": ("variant", "leg_style"),
+        "generated_assets": ("obj_path", "fbx_path"),
+    }
+
     def _migrate(self) -> None:
         """Add columns introduced after a database was created. CREATE TABLE IF NOT EXISTS
         never changes an existing table, so new columns need an explicit ALTER TABLE."""
-        columns = {r["name"] for r in self.conn.execute("PRAGMA table_info(generated_assets)")}
         added = False
-        for column in ("obj_path", "fbx_path"):
-            if column not in columns:
-                self.conn.execute(f"ALTER TABLE generated_assets ADD COLUMN {column} TEXT")
-                added = True
+        for table, new_columns in self._ADDED_COLUMNS.items():
+            columns = {r["name"] for r in self.conn.execute(f"PRAGMA table_info({table})")}
+            for column in new_columns:
+                if column not in columns:
+                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
+                    added = True
         if added:
             self.conn.commit()
 
@@ -162,13 +171,15 @@ class Database:
         row = tx.execute(
             """
             INSERT INTO products (sku, name, category, width_m, depth_m, height_m,
-                                  material, color, shelf_count, status, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ingested', ?, ?)
+                                  material, color, shelf_count, variant, leg_style,
+                                  status, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ingested', ?, ?)
             ON CONFLICT(sku) DO UPDATE SET
                 name = excluded.name, category = excluded.category,
                 width_m = excluded.width_m, depth_m = excluded.depth_m,
                 height_m = excluded.height_m, material = excluded.material,
                 color = excluded.color, shelf_count = excluded.shelf_count,
+                variant = excluded.variant, leg_style = excluded.leg_style,
                 status = 'ingested', updated_at = excluded.updated_at
             RETURNING id
             """,
@@ -182,6 +193,8 @@ class Database:
                 product.material,
                 product.color,
                 product.shelf_count,
+                product.variant,
+                product.leg_style,
                 now,
                 now,
             ),
@@ -224,6 +237,8 @@ class Database:
             material=row["material"],
             color=row["color"],
             shelf_count=row["shelf_count"],
+            variant=row["variant"],
+            leg_style=row["leg_style"],
             evidence=SourceEvidence(
                 source_file=ev["source_file"],
                 source_row=ev["source_row"],

@@ -66,6 +66,8 @@ class Product(BaseModel):
     material: str = "wood"
     color: str | None = None  # "#RRGGBB"
     shelf_count: int | None = None
+    variant: str | None = None  # e.g. chair: "classic" | "armchair"; None = category default
+    leg_style: str | None = None  # "square" | "tapered" | "turned"; None = category default
     evidence: SourceEvidence
 
 

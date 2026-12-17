@@ -23,6 +23,7 @@ from fastapi.staticfiles import StaticFiles
 
 from furniture_ingest import __version__
 from furniture_ingest.blender import BlenderRunner
+from furniture_ingest.blender_side.layouts import LEG_STYLE_CATEGORIES, LEG_STYLES, VARIANTS
 from furniture_ingest.config import Settings
 from furniture_ingest.db import Database
 from furniture_ingest.ingest import normalize_record
@@ -85,10 +86,14 @@ def create_app(
 
     @app.get("/options")
     def options() -> dict[str, Any]:
-        """What a form needs to offer valid choices: categories, units, plausible sizes."""
+        """What a form needs to offer valid choices: categories, units, plausible sizes,
+        each category's variants (first = default) and which categories have legs."""
         return {
             "categories": [c.value for c in Category],
             "units": [u.value for u in Unit],
+            "variants": {category: list(names) for category, names in VARIANTS.items()},
+            "leg_styles": list(LEG_STYLES),
+            "leg_style_categories": list(LEG_STYLE_CATEGORIES),
             "plausible_ranges_m": {
                 category.value: {dim: list(bounds) for dim, bounds in ranges.items()}
                 for category, ranges in PLAUSIBLE_RANGES.items()
@@ -132,6 +137,8 @@ def create_app(
             "sku": sku,
             "status": status,
             "category": product.category.value,
+            "variant": product.variant,
+            "leg_style": product.leg_style,
             "dimensions_m": product.dimensions.model_dump(),
             "asset": None,
         }

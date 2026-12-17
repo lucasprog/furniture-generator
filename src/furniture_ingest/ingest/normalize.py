@@ -7,6 +7,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
+from furniture_ingest.blender_side.layouts import LEG_STYLE_CATEGORIES, LEG_STYLES, VARIANTS
 from furniture_ingest.ingest.readers import RawRecord
 from furniture_ingest.models import (
     CATEGORY_ALIASES,
@@ -148,6 +149,38 @@ def normalize_record(
         else:
             shelf_count = int(number)
 
+    # Variant: which recipe of the category to build (the first one is the default).
+    raw_variant = _text(record, "variant")
+    variant: str | None = None
+    if category is not None:
+        allowed = VARIANTS[category.value]
+        variant = raw_variant.lower() if raw_variant else allowed[0]
+        if variant not in allowed:
+            err(
+                "variant",
+                "unsupported",
+                f"unknown {category.value} variant '{raw_variant}'",
+                f"use one of: {', '.join(allowed)}",
+            )
+
+    raw_leg_style = _text(record, "leg_style")
+    leg_style = raw_leg_style.lower() if raw_leg_style else None
+    if leg_style is not None and category is not None:
+        if category.value not in LEG_STYLE_CATEGORIES:
+            err(
+                "leg_style",
+                "not_applicable",
+                f"a {category.value} has no legs, leg_style '{raw_leg_style}' cannot apply",
+                "remove leg_style for this product",
+            )
+        elif leg_style not in LEG_STYLES:
+            err(
+                "leg_style",
+                "unsupported",
+                f"unknown leg_style '{raw_leg_style}'",
+                f"use one of: {', '.join(LEG_STYLES)}",
+            )
+
     if errors:
         return errors
 
@@ -160,6 +193,8 @@ def normalize_record(
         material=(_text(record, "material") or "wood").lower(),
         color=color.upper() if color else None,
         shelf_count=shelf_count,
+        variant=variant,
+        leg_style=leg_style,
         evidence=SourceEvidence(
             source_file=source_file,
             source_row=source_row,

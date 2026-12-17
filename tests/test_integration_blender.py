@@ -28,6 +28,9 @@ CATALOG = [
     {"sku": "IT-SOFA", "name": "Test Sofa", "category": "sofa",
      "width": 72, "depth": 35, "height": 33, "unit": "in", "material": "fabric",
      "color": "#2F4A6D"},
+    {"sku": "IT-ARMCHAIR", "name": "Test Armchair", "category": "chair", "variant": "armchair",
+     "leg_style": "turned", "width": 62, "depth": 58, "height": 88, "unit": "cm",
+     "material": "walnut"},
     {"sku": "IT-BAD", "name": "Bad Row", "category": "table", "unit": "cm"},
 ]  # fmt: skip
 
@@ -77,7 +80,7 @@ def pipeline_run():
 
 
 def test_bad_row_rejected_good_rows_pass(pipeline_run):
-    assert pipeline_run["summary"].accepted == 2
+    assert pipeline_run["summary"].accepted == 3
     assert pipeline_run["summary"].rejected_rows == 1
     assert all(o.ok for o in pipeline_run["generated"])
     for outcome in pipeline_run["validated"]:
@@ -87,7 +90,7 @@ def test_bad_row_rejected_good_rows_pass(pipeline_run):
 
 def test_deliverables_exist(pipeline_run):
     db = pipeline_run["db"]
-    for sku in ("IT-TABLE", "IT-SOFA"):
+    for sku in ("IT-TABLE", "IT-SOFA", "IT-ARMCHAIR"):
         asset = db.latest_asset(sku)
         for key in (
             "blend_path",

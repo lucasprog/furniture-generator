@@ -7,6 +7,11 @@ export interface Options {
   categories: Category[]
   units: string[]
   plausible_ranges_m: Record<Category, Record<Dim, [number, number]>>
+  /** Recipes per category; the first one is the default. */
+  variants: Record<Category, string[]>
+  leg_styles: string[]
+  /** Categories whose recipes have legs (a shelf stands on a plinth). */
+  leg_style_categories: Category[]
 }
 
 /** One field problem from POST /products (HTTP 422). */
@@ -28,6 +33,8 @@ export interface ProductStatus {
   sku: string
   status: string
   category: Category
+  variant: string | null
+  leg_style: string | null
   dimensions_m: Record<Dim, number>
   asset: null | {
     id: number
@@ -51,6 +58,8 @@ export interface ProductInput {
   material: string
   color?: string
   shelf_count?: number
+  variant?: string
+  leg_style?: string
 }
 
 /** Statuses after which the background job will not change anything any more. */

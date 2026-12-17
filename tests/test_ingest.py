@@ -122,3 +122,38 @@ def test_unreadable_catalog(tmp_path):
         list(read_catalog(bad))
     with pytest.raises(CatalogReadError):
         read_catalog(tmp_path / "catalog.xlsx")
+
+
+# --------------------------------------------------------------------------- variant/legs
+def _normalize(**overrides):
+    return normalize_record(_valid(**overrides), source_file="f", source_row=1)
+
+
+def test_variant_defaults_to_the_first_recipe_of_the_category():
+    assert _normalize().variant == "standard"
+    assert _normalize(category="chair", width=50, depth=50, height=90).variant == "classic"
+
+
+def test_armchair_variant_and_leg_style_are_normalized():
+    product = _normalize(category="chair", width=60, depth=55, height=90,
+                         variant=" Armchair ", leg_style="TURNED")  # fmt: skip
+    assert (product.variant, product.leg_style) == ("armchair", "turned")
+
+
+def test_leg_style_is_optional():
+    assert _normalize().leg_style is None  # the recipe picks its own default
+
+
+def test_unknown_variant_lists_the_category_choices():
+    errors = _normalize(category="chair", width=50, depth=50, height=90, variant="rocking")
+    assert _codes(errors) == {("variant", "unsupported")}
+    assert errors[0].suggestion == "use one of: classic, armchair"
+
+
+def test_unknown_leg_style():
+    assert _codes(_normalize(leg_style="cabriole")) == {("leg_style", "unsupported")}
+
+
+def test_leg_style_on_a_shelf_is_rejected():
+    errors = _normalize(category="shelf", width=80, depth=30, height=180, leg_style="square")
+    assert _codes(errors) == {("leg_style", "not_applicable")}

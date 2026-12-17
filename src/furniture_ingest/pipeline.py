@@ -136,7 +136,15 @@ def generation_params(product: Product) -> dict[str, Any]:
         "sku": product.sku,
         "category": product.category.value,
         "dimensions": list(product.dimensions.as_tuple()),
-        "params": {"shelf_count": product.shelf_count} if product.shelf_count else {},
+        "params": {
+            key: value
+            for key, value in (
+                ("shelf_count", product.shelf_count),
+                ("variant", product.variant),
+                ("leg_style", product.leg_style),
+            )
+            if value is not None
+        },
         "material": product.material,
         "color": product.color,
         "generator_version": GENERATOR_VERSION,

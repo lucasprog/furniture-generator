@@ -22,10 +22,11 @@ Every layout MUST span that bounding box exactly - that is what the validator ch
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-GENERATOR_VERSION = "1.1.0"
+GENERATOR_VERSION = "1.2.0"
 
 # Vertices per lathe ring. Must be a multiple of 4 so that there is a vertex exactly at
 # 0, 90, 180 and 270 degrees: those vertices touch the part's bounding box, which keeps the
@@ -52,6 +53,7 @@ TURNED_PROFILE: tuple[tuple[float, float], ...] = (
 )
 LEG_PROFILES = {"tapered": TAPERED_PROFILE, "turned": TURNED_PROFILE}
 LEG_STYLES = ("square", *LEG_PROFILES)
+LEG_STYLE_CATEGORIES = ("table", "chair", "sofa")  # shelves stand on a plinth, no legs
 
 
 @dataclass(frozen=True)
@@ -224,10 +226,16 @@ def table(w: float, d: float, h: float, params: dict[str, Any]) -> list[Part]:
 
 
 # --------------------------------------------------------------------------- chair
-def chair(w: float, d: float, h: float, params: dict[str, Any]) -> list[Part]:
+def _chair_frame(w: float, h: float, params: dict[str, Any]) -> tuple[float, float]:
+    """(seat height, leg section): shared by every chair variant so they line up."""
     seat_h = _clamp(params.get("seat_height") or h * 0.55, 0.38, min(0.52, h - 0.15))
-    seat_t = 0.03
     leg = _clamp(w * 0.08, 0.03, 0.05)
+    return seat_h, leg
+
+
+def chair(w: float, d: float, h: float, params: dict[str, Any]) -> list[Part]:
+    seat_h, leg = _chair_frame(w, h, params)
+    seat_t = 0.03
     # The backrest is centered on the back posts, so it may not be thicker than a post
     # (otherwise it would stick out of the declared depth).
     back_t = min(_clamp(d * 0.05, 0.02, 0.035), leg)
@@ -274,6 +282,34 @@ def chair(w: float, d: float, h: float, params: dict[str, Any]) -> list[Part]:
     sy = (-hy + leg / 2, hy - leg / 2)
     parts.append(box("stretcher_l", (-hx + leg * 0.25, -hx + leg * 0.75), sy, sz, "accent"))
     parts.append(box("stretcher_r", (hx - leg * 0.75, hx - leg * 0.25), sy, sz, "accent"))
+    return parts
+
+
+def armchair(w: float, d: float, h: float, params: dict[str, Any]) -> list[Part]:
+    """A classic chair plus two armrests.
+
+    Each armrest is two boxes, built in the leg's "column" (the same X/Y footprint as the
+    front leg), so the arms stay inside the declared width and never touch the backrest,
+    which starts where the posts end:
+      * arm_support_*: a short vertical post standing on the seat, above the front leg;
+      * arm_*: a horizontal rail from the front edge back to the backrest post.
+    """
+    seat_h, leg = _chair_frame(w, h, params)
+    hx, hy = w / 2, d / 2
+    rail_t = 0.025  # rail thickness (height of the board)
+    # Elbow height: ~22 cm above the seat, but always below the top of the backrest.
+    arm_top = _clamp(seat_h + 0.22, seat_h + 0.10, h - 0.05)
+    rail_bottom = arm_top - rail_t
+
+    parts = chair(w, d, h, params)
+    for side, x0 in (("l", -hx), ("r", hx - leg)):
+        x = (x0, x0 + leg)
+        parts.append(
+            box(f"arm_support_{side}", x, (-hy, -hy + leg), (seat_h, rail_bottom), "accent")
+        )
+        parts.append(
+            box(f"arm_{side}", x, (-hy, hy - leg), (rail_bottom, arm_top), "accent", bevel=0.005)
+        )
     return parts
 
 
@@ -359,15 +395,34 @@ def sofa(w: float, d: float, h: float, params: dict[str, Any]) -> list[Part]:
     return parts
 
 
-LAYOUTS = {"table": table, "chair": chair, "shelf": shelf, "sofa": sofa}
+Layout = Callable[[float, float, float, dict[str, Any]], list[Part]]
+
+# category -> variant -> recipe. The FIRST variant of each category is its default.
+# To add a variant: write a recipe function and add one line here; ingestion, the API's
+# /options and the web panel all read their choices from this table.
+LAYOUTS: dict[str, dict[str, Layout]] = {
+    "table": {"standard": table},
+    "chair": {"classic": chair, "armchair": armchair},
+    "shelf": {"standard": shelf},
+    "sofa": {"standard": sofa},
+}
+VARIANTS: dict[str, tuple[str, ...]] = {c: tuple(v) for c, v in LAYOUTS.items()}
 
 
 def build_layout(category: str, w: float, d: float, h: float, params: dict[str, Any]) -> list[Part]:
+    params = params or {}
     try:
-        layout = LAYOUTS[category]
+        variants = LAYOUTS[category]
     except KeyError:
         raise ValueError(f"no layout for category '{category}'") from None
-    return layout(w, d, h, params or {})
+    variant = params.get("variant") or VARIANTS[category][0]
+    try:
+        layout = variants[variant]
+    except KeyError:
+        raise ValueError(
+            f"unknown variant '{variant}' for {category}, expected one of {VARIANTS[category]}"
+        ) from None
+    return layout(w, d, h, params)
 
 
 def bounds(parts: list[Part]) -> tuple[tuple[float, float, float], tuple[float, float, float]]:

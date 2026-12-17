@@ -61,7 +61,9 @@ export function Result({ product }: { product: ProductStatus }) {
         <span className={`badge ${product.status}`}>{product.status}</span>
       </h2>
       <p className="meta">
-        {d.width} × {d.depth} × {d.height} m · {asset.triangle_count?.toLocaleString()} triangles
+        {product.category}
+        {product.variant && product.variant !== 'standard' && <> · {product.variant}</>}
+        {product.leg_style && <> · {product.leg_style} legs</>} · {d.width} × {d.depth} × {d.height} m · {asset.triangle_count?.toLocaleString()} triangles
         {total > 0 && <> · Blender {total.toFixed(1)} s</>}
       </p>
 
