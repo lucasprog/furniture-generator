@@ -1,9 +1,11 @@
 # furniture-ingest
 
-**Catalog data in, validated 3D assets out.** A Python + headless Blender pipeline that reads
-furniture catalogs (JSON/CSV), normalizes and validates the product data, procedurally models
-each product from its dimensions, checks every generated model against the catalog, and
-delivers a GLB, a rendered thumbnail and a machine-readable validation report.
+**Catalog data in, validated 3D models out.** A Python + headless Blender pipeline that reads
+furniture catalogs (JSON/CSV), checks and normalizes the product data, builds each product as a
+3D model from its dimensions (procedural modeling with `bpy`/`bmesh`), measures every model
+against the catalog, and delivers it as **GLB, OBJ and FBX**, with a rendered thumbnail and a
+validation report. Use it from the command line (whole catalogs), an HTTP API, or a React web
+panel where you type dimensions and press **Generate model**.
 
 ![Generated assets](docs/images/generated-assets.png)
 
@@ -13,9 +15,10 @@ its catalog dimensions and validated to match them.*
 ---
 
 ## Contents
-- [What it does](#what-it-does)
-- [Architecture](#architecture)
+- [What the project does](#what-the-project-does)
 - [How to run](#how-to-run)
+- [The pipeline, step by step](#the-pipeline-step-by-step)
+- [Architecture](#architecture)
 - [Procedural modeling with bpy](#procedural-modeling-with-bpy)
 - [Validation](#validation)
 - [Operations: logging, retries, metrics, tests](#operations-logging-retries-metrics-tests)
@@ -24,19 +27,242 @@ its catalog dimensions and validated to match them.*
 - [Limitations and next steps](#limitations-and-next-steps)
 - [How I used AI](#how-i-used-ai)
 
-## What it does
+## What the project does
 
-| Step | Command | Output |
+Furniture shops publish catalogs full of dimensions, but turning each product into a 3D model
+for a website viewer, AR or a game engine is manual work, and catalogs contain mistakes (a
+chair "900 cm" tall, a missing height, a duplicated SKU). This project automates the path:
+
+1. **Check the data.** Every catalog row is converted to meters and checked. Bad rows are
+   rejected with a reason and a suggested fix; they never stop the rest of the batch.
+2. **Model it.** Blender builds each valid product from a parametric recipe: the same
+   `table()` recipe makes a 40 cm side table or a 3.5 m dining table, with the right legs,
+   top and aprons for that size.
+3. **Prove it.** The finished model is measured (size, origin, transforms, holes, flipped
+   faces, UVs, materials, triangle count) and judged by 11 rules. The result is a pass/fail
+   report with a fix for each problem.
+4. **Deliver it.** GLB (web/AR), OBJ + MTL (any 3D tool), FBX (Unity, Unreal), a `.blend`
+   source file and a 512×512 thumbnail, downloadable from the API or the web panel.
+
+| | |
+|---|---|
+| **Categories** | table (desk, coffee table), chair, shelf (bookcase), sofa (couch) |
+| **Variants** | chair: `classic`, `armchair` · legs: `square`, `tapered`, `turned` |
+| **Units** | m, cm, mm, in (decimal commas like `"45,5"` accepted) |
+| **Outputs** | `.blend`, `.glb`, `.obj` + `.mtl`, `.fbx`, `thumbnail.png`, `validation_report.json` |
+| **Interfaces** | CLI (`ingest`, `generate`, `validate`, `report`, `serve`), HTTP API, React panel |
+
+## How to run
+
+### Requirements
+
+- Python **3.12** and [uv](https://docs.astral.sh/uv/)
+- Blender **4.5 LTS** (any OS). Developed on WSL2 Ubuntu calling a Windows `blender.exe`; a
+  native Linux Blender works too (the runner converts paths with `wslpath -w` only when the
+  executable ends in `.exe`).
+- Node.js **20.19+ or 22.12+**, only to build the web panel
+
+```bash
+uv sync --all-extras
+export FI_BLENDER_PATH="/path/to/blender"     # or a blender.exe from WSL
+```
+
+### Option 1: the web panel (one product at a time)
+
+```bash
+cd web && npm install && npm run build && cd ..   # once, and after changing web/
+uv run furniture-ingest serve
+```
+
+Open **http://127.0.0.1:8000/**, pick a category (and variant / leg style), type the
+dimensions, press **Generate model**. A few seconds later you get a 3D preview, the
+validation result and **Download OBJ / FBX / GLB** buttons.
+
+### Option 2: the command line (whole catalogs)
+
+```bash
+uv run furniture-ingest ingest data/samples/catalog.json data/samples/catalog.csv
+uv run furniture-ingest generate               # --no-thumbnails to skip rendering
+uv run furniture-ingest validate
+uv run furniture-ingest report --json var/report.json --html var/report.html
+```
+
+`var/report.html` opens straight from disk (no server): thumbnails are embedded, failing
+products come first with their fixes, and a chart shows where the time per asset goes.
+
+### Option 3: the HTTP API
+
+```bash
+uv run furniture-ingest serve        # interactive docs: http://127.0.0.1:8000/docs
+```
+
+See [HTTP API](#http-api) for `curl` examples.
+
+### Where the files go
+
+Everything generated goes to `var/` (gitignored):
+```
+var/furniture.db                  # SQLite: products, evidence, assets, check results
+var/assets/TBL-OAK-160/
+├── TBL-OAK-160.blend             # Blender source scene (126 KB)
+├── TBL-OAK-160.glb               # web / AR deliverable (72 KB)
+├── TBL-OAK-160.obj + .mtl        # universal mesh + its materials (129 KB)
+├── TBL-OAK-160.fbx               # game engines (68 KB)
+├── thumbnail.png                 # 512×512 product shot
+└── validation_report.json        # 11 checks, each with a reason and a fix
+var/jobs/                         # every Blender job, result and log, for debugging
+```
+
+### Configuration
+
+| Variable | Default | Meaning |
 |---|---|---|
-| 1. **Ingest** | `furniture-ingest ingest catalog.json catalog.csv` | Products normalized to meters in SQLite; every bad row explained, the batch never aborts |
-| 2. **Generate** | `furniture-ingest generate` | Per product: `.blend`, `.glb`, `.obj` + `.mtl`, `.fbx`, `thumbnail.png` (headless Blender, one process per batch) |
-| 3. **Validate** | `furniture-ingest validate` | Per product: `validation_report.json` with 11 checks, each failure with a reason and a fix |
-| 4. **Report** | `furniture-ingest report [--json out.json] [--html out.html]` | Status per product, failures, rejected rows, timings per stage; `--html` writes one self-contained page with thumbnails |
-| (API) | `furniture-ingest serve` | `POST /products`, `GET /products/{sku}`, download GLB/OBJ/FBX/thumbnail/report |
-| (Panel) | `furniture-ingest serve` → http://127.0.0.1:8000/ | React form: type dimensions, **Generate model**, preview in 3D, download OBJ/FBX/GLB |
+| `FI_BLENDER_PATH` | `/mnt/d/Applications Installed/Blender/blender.exe` | Blender executable |
+| `FI_DB_PATH` | `var/furniture.db` | SQLite file |
+| `FI_OUTPUT_DIR` | `var/assets` | Asset folder |
+| `FI_WEB_DIR` | `web/dist` | Built web panel, served at `/` when present |
+| `FI_BBOX_ABS_TOLERANCE_M` / `FI_BBOX_REL_TOLERANCE` | `0.002` / `0.005` | Size tolerance: max(2 mm, 0.5 %) |
+| `FI_BLENDER_TIMEOUT_S` / `FI_BLENDER_RETRIES` | `300` / `2` | Per-batch timeout, retry count |
 
-Supported categories: **table** (incl. desk, coffee table), **chair**, **shelf** (bookcase), **sofa** (couch).
-Units: **m, cm, mm, in** (decimal commas like `"45,5"` accepted).
+### Tests
+
+```bash
+uv run pytest              # 780 tests, ~8 s, no Blender needed
+uv run pytest -m blender   # 6 tests with the real Blender, ~20 s
+uv run ruff check . && uv run ruff format --check .
+cd web && npm run lint
+```
+
+## The pipeline, step by step
+
+This section follows one real catalog row, the **Nordic Oak Dining Table**, from the JSON
+file to the finished model. Every number below comes from an actual run.
+
+```mermaid
+flowchart TD
+    A["1 · Read<br/>catalog.json / .csv"] --> B["2 · Normalize + check<br/>units → meters, plausibility"]
+    B -->|rejected| X["ingest errors<br/>reason + suggested fix"]
+    B -->|valid| C[("3 · Store<br/>SQLite: products + evidence")]
+    C --> D["4 · Job spec<br/>job.json for Blender"]
+    D --> E["5 · Build in Blender<br/>recipe → parts → bmesh → materials"]
+    E --> F["6 · Save + export<br/>.blend · .glb · .obj/.mtl · .fbx · thumbnail"]
+    F --> G["7 · Measure<br/>Blender reports facts"]
+    G --> H["8 · Judge<br/>11 rules in pure Python"]
+    H --> I["9 · Record + report<br/>status, report.json, HTML"]
+    I --> J["10 · Deliver<br/>CLI files · API · web panel"]
+```
+
+### 1. Read the catalog
+`ingest/readers.py` reads JSON (a list, or `{"products": [...]}`) and CSV into raw records,
+exactly as written. Our row:
+```json
+{"sku": "TBL-OAK-160", "name": "Nordic Oak Dining Table", "category": "Dining Table",
+ "width": 160, "depth": 90, "height": 75, "unit": "cm", "material": "oak",
+ "color": "#B08850", "source_url": "https://example.com/catalog/tbl-oak-160"}
+```
+A file that can't be parsed is reported as unreadable; the other files continue.
+
+### 2. Normalize and check each field
+`ingest/normalize.py` turns the raw record into a validated `Product` (a pydantic model), or
+into a list of field errors:
+- `"Dining Table"` → category **table** (aliases: desk, coffee table, couch...).
+- `160 × 90 × 75 cm` → **1.6 × 0.9 × 0.75 m**. All internal sizes are meters.
+- Each size is compared with a **plausible range** for its category (a table is 0.3–1.2 m tall).
+  A wrong unit is the most common catalog mistake, so the error names the unit that would fit:
+  *"height 900.0 cm = 9.000 m is outside the plausible range for a chair (0.6-1.4 m) → value is
+  plausible if the unit is 'mm' instead of 'cm'"*.
+- Color must be `#RRGGBB`, `shelf_count` 1–12, `variant` one of the category's recipes
+  (default: the first, here `standard`), `leg_style` only for furniture with legs, SKUs unique.
+
+Every problem in a row is listed, not just the first. The sample catalogs contain 15 rows:
+**9 accepted, 6 rejected**, and the batch never stops.
+
+### 3. Store with its evidence
+`db.py` upserts the product into SQLite with status `ingested`. The raw values, unit, file, row
+and URL go to `source_evidence` (append-only), so every number in a model can be traced back to
+the catalog line it came from. Rejected rows are stored too, as `validation_results` with
+`stage = ingest`. A batch is written in **one transaction** (each commit is ~0.4 s on a Windows
+drive mounted in WSL).
+
+### 4. Write a job spec for Blender
+`pipeline.generate_assets` creates a `generated_assets` row and writes one `job.json` for the
+whole batch. Each item holds everything that decides the geometry, plus where to write files:
+```json
+{"sku": "TBL-OAK-160", "category": "table", "dimensions": [1.6, 0.9, 0.75],
+ "params": {"variant": "standard"}, "material": "oak", "color": "#B08850",
+ "generator_version": "1.2.0",
+ "blend_path": "D:\\...\\TBL-OAK-160.blend", "glb_path": "D:\\...\\TBL-OAK-160.glb",
+ "obj_path": "...", "fbx_path": "...", "thumbnail_path": "...\\thumbnail.png"}
+```
+The same parameters are saved with the asset, so any model can be rebuilt exactly.
+`blender/runner.py` starts **one** headless Blender for the whole batch
+(`blender -b --factory-startup --python-exit-code 1 -P entry.py -- job.json`), with a timeout
+and retries. Paths are converted to Windows form here and nowhere else.
+
+### 5. Build the model inside Blender
+`blender_side/actions.generate` runs once per item, each in its own `try/except`:
+1. **Clear the scene** by deleting data blocks (milliseconds; reloading factory settings took 3 s).
+2. **Recipe → parts** (`layouts.py`, pure Python): `table(1.6, 0.9, 0.75)` returns **13 parts**:
+   a 3.75 cm top, four turned legs each with a square block at the top, and four aprons.
+   Proportions are ratios of the size, clamped to real-world limits (a leg is 7 % of the
+   smaller side, but 3.5–8 cm).
+3. **Parts → mesh** (`mesh_builder.py`, `bmesh`): boxes are placed cubes with a 2–3 mm bevel;
+   turned legs are a profile **spun** 360° (like the Spin tool); a curved backrest is a board
+   **bisected** into slices and bent. Then normals are recalculated outward, edges marked sharp
+   above 30°, and UVs projected at 1 UV unit = 1 m.
+4. **Materials** (`materials.py`): an `oak` Principled BSDF preset with the catalog color,
+   converted from sRGB to linear (Blender's color math is linear; catalog colors are sRGB).
+   Upholstered pieces (fabric, leather) get dark wood legs as a second, "accent" material.
+5. Everything is **one mesh object** with its origin at the floor center and clean transforms
+   (scale 1, rotation 0), tagged with custom properties `sku` and `generator_version`.
+
+Result for our table: **2,364 triangles** (budget for a table: 5,000), built in ~0.05 s.
+
+### 6. Save and export
+Still in the same Blender process (`export.py`):
+
+| File | How | Why |
+|---|---|---|
+| `.blend` | Save As | source scene; topology is validated on it |
+| `.glb` | glTF Binary, Y-up, `extras` | web/AR; the SKU travels inside the file |
+| `.obj` + `.mtl` | Wavefront OBJ, Y-up, quads kept | opens in almost any 3D tool |
+| `.fbx` | FBX, `FBX_SCALE_ALL`, axes baked | Unity/Unreal see 1.6 m, no stray 90° rotation |
+| `thumbnail.png` | 3/4 camera, sun + sky light, floor shadow, EEVEE | product shot (CPU-only Workbench fallback without a GPU) |
+
+Blender writes `result.json` (atomically) with the triangle count, part count and a timing
+for each step. The host records it: asset `generated`, product `generated`.
+
+### 7. Measure the model
+`pipeline.validate_assets` starts Blender again with the `measure` action. It imports the
+**GLB** (what ships) and reports facts only, no opinions: bounding box, location, rotation,
+scale, mesh object count, UVs, empty material slots, triangle count. Topology facts (edges not
+shared by exactly two faces, opposite winding, inside-out parts) come from the **.blend**,
+because glTF splits vertices at every hard edge and UV seam (see [Validation](#validation)).
+
+### 8. Judge the facts
+`validation/rules.py` is plain Python: 11 rules compare the facts with the product. Our table
+measured **1.600 × 0.900 × 0.750 m** against 1.6 × 0.9 × 0.75 declared (tolerance: max(2 mm,
+0.5 %)), and passed all 11 checks. A failing check always says why and how to fix it, in
+Blender terms: *"scale by 0.9091 and apply scale (Ctrl+A > Scale)"*.
+
+### 9. Record and report
+The report is written to `validation_report.json` and each check to `validation_results`
+(`stage = asset`). The product becomes **`validated`** (or `invalid`). Status over a
+product's life:
+```
+ingested/queued → generating → generated → validating → validated | invalid
+                            ↘ generation_failed
+```
+`furniture-ingest report` summarizes everything: status per product, rejected rows with fixes,
+and timings per step (average per asset in this run: build 0.05 s, GLB 0.06 s, OBJ 0.005 s,
+FBX 0.015 s, thumbnail 0.57 s, measure 0.09 s).
+
+### 10. Deliver
+- **CLI:** the files in `var/assets/<SKU>/` and the JSON/HTML report.
+- **API:** `GET /products/{sku}` for status and links; downloads at `/glb`, `/obj` (a zip with
+  `.obj` + `.mtl`), `/fbx`, `/thumbnail`, `/report`.
+- **Web panel:** the same steps 2–9 run in the background after **Generate model**; the page
+  shows each step as it happens, then the 3D preview and the download buttons.
 
 ## Architecture
 
@@ -47,7 +273,7 @@ flowchart LR
     C -->|valid| D[(SQLite<br/>products<br/>source_evidence)]
     C -->|invalid rows| V[(validation_results<br/>stage=ingest)]
     D --> E[BlenderRunner<br/>job.json]
-    E --> F["headless Blender<br/>layouts → bmesh<br/>.blend · .glb · .png"]
+    E --> F["headless Blender<br/>layouts → bmesh<br/>.blend · .glb · .obj · .fbx · .png"]
     F --> G[(generated_assets)]
     G --> H["headless Blender<br/>measure facts"]
     H --> I[rules<br/>pure Python]
@@ -65,8 +291,8 @@ flowchart LR
    turns dimensions into a list of parts (boxes, lathe-turned legs, bent boards), with no `bpy`.
    Even the exact vertex positions of a round leg are computed there. A grid test generates every
    category at the min/mid/max of its plausible range (27 combinations each, every leg style) and
-   asserts the result spans the declared bounding box *exactly*. This caught a real bug: a chair backrest that stuck
-   2.5 mm out of the declared depth on narrow chairs.
+   asserts the result spans the declared bounding box *exactly*. This caught a real bug: a chair
+   backrest that stuck 2.5 mm out of the declared depth on narrow chairs.
 3. **Host and Blender talk through JSON files.** The host writes `job.json`, Blender writes
    `result.json` atomically. One Blender process handles a whole batch (startup costs seconds),
    and each item runs in its own `try/except`, so one broken product never stops the others.
@@ -91,7 +317,7 @@ flowchart LR
 ```
 src/furniture_ingest/
 ├── cli.py              # Typer CLI: ingest, generate, validate, report, serve
-├── api.py              # FastAPI app
+├── api.py              # FastAPI app (+ serves the web panel)
 ├── pipeline.py         # use-cases shared by CLI and API
 ├── ingest/             # readers + normalizer (units, plausibility, duplicates)
 ├── db.py               # SQLite schema and repository
@@ -108,62 +334,6 @@ src/furniture_ingest/
     └── entry.py        #   `blender -b -P entry.py -- job.json`
 web/                    # React + TypeScript panel (Vite); built to web/dist, served by FastAPI
 ```
-
-## How to run
-
-**Requirements:** Python 3.12, [uv](https://docs.astral.sh/uv/), Blender **4.5 LTS**.
-Developed on WSL2 Ubuntu calling a Windows `blender.exe`; a native Linux Blender works too
-(the runner converts paths with `wslpath -w` only when the executable ends in `.exe`).
-
-```bash
-uv sync --all-extras
-export FI_BLENDER_PATH="/path/to/blender"     # or blender.exe from WSL
-
-uv run furniture-ingest ingest data/samples/catalog.json data/samples/catalog.csv
-uv run furniture-ingest generate               # --no-thumbnails to skip rendering
-uv run furniture-ingest validate
-uv run furniture-ingest report --json var/report.json --html var/report.html
-```
-
-`var/report.html` opens straight from disk (no server): thumbnails are embedded, failing
-products come first with their fixes, and a bar chart shows where the time per asset goes.
-
-Outputs go to `var/` (gitignored):
-```
-var/furniture.db
-var/assets/SOF-GRY-3S/
-├── SOF-GRY-3S.blend          # source scene
-├── SOF-GRY-3S.glb            # deliverable (43 KB)
-├── thumbnail.png             # 512×512 product shot
-└── validation_report.json
-var/jobs/                     # every Blender job, result and log, for debugging
-```
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `FI_BLENDER_PATH` | `/mnt/d/Applications Installed/Blender/blender.exe` | Blender executable |
-| `FI_DB_PATH` | `var/furniture.db` | SQLite file |
-| `FI_OUTPUT_DIR` | `var/assets` | Asset folder |
-| `FI_BBOX_ABS_TOLERANCE_M` / `FI_BBOX_REL_TOLERANCE` | `0.002` / `0.005` | Size tolerance: max(2 mm, 0.5 %) |
-| `FI_BLENDER_TIMEOUT_S` / `FI_BLENDER_RETRIES` | `300` / `2` | Per-batch timeout, retry count |
-
-### Example: ingesting the sample catalogs
-
-The samples contain intentional mistakes. The batch continues and every problem is explained:
-
-```
-catalog.json: 6 accepted, 4 rejected rows
-  row 7 [CHR-BAD-UNIT] height: height 900.0 cm = 9.000 m is outside the plausible range for a chair (0.6-1.4 m)  -> value is plausible if the unit is 'mm' instead of 'cm'
-  row 8 [LMP-001] category: unsupported category 'lamp'  -> use one of: table, chair, shelf, sofa
-  row 9 [TBL-NOHEIGHT] height: height is required
-  row 10 [TBL-OAK-160] sku: sku 'TBL-OAK-160' already seen at row 1  -> deduplicate the catalog or make SKUs unique
-catalog.csv: 3 accepted, 2 rejected rows
-  row 6 [SHF-TOO-MANY] unit: unknown unit 'furlongs'  -> use one of m, cm, mm, in
-Total: 9 accepted, 6 rejected rows, 0 unreadable
-```
-
-The most common real-world catalog error is a wrong unit, so each category has a plausible
-size range, and the error names the unit that would make the value plausible.
 
 ## Procedural modeling with bpy
 
@@ -182,6 +352,8 @@ Each script step corresponds to something a Blender artist does by hand:
 | `U` → Cylinder Projection | Round legs: U = angle × radius, V = height (still meters), with the wrap-around seam fixed |
 | Principled BSDF color/roughness/metallic | Material presets; catalog hex colors converted **sRGB → linear** |
 | File → Export glTF Binary | `export_scene.gltf(export_format="GLB", export_yup=True, export_extras=True)` |
+| File → Export Wavefront (.obj) | `wm.obj_export(forward_axis="NEGATIVE_Z", up_axis="Y", export_materials=True)` |
+| File → Export FBX | `export_scene.fbx(apply_scale_options="FBX_SCALE_ALL", bake_space_transform=True)` |
 
 Proportions are **ratios of the declared size, clamped to real-world limits**. For example, a
 table leg is 7 % of the smaller side but between 3.5 and 8 cm, so the same function models a
@@ -297,12 +469,14 @@ the cause. Topology now comes from the source mesh, delivery properties from the
     re-entrant transaction (generate went from 21 s to under 10 s).
   - The first EEVEE render compiles shaders (~2 s); later ones take ~0.35 s.
 - **Tests.**
-  - **295 unit tests** run in ~8 s without Blender: layouts, normalization, rules, retry logic
-    (fake runner), DB, report and API.
-  - **4 integration tests** (`uv run pytest -m blender`, auto-skipped without Blender) run the
-    real pipeline. They parse the GLB with the standard library to independently check Y-up axes,
-    real size, baked transforms and the SKU in `extras`, and they assert that injected defects
-    are caught.
+  - **780 unit tests** run in ~8 s without Blender: layouts (every category, variant and leg
+    style over its whole size range), normalization, rules, retry logic (fake runner), DB and
+    migrations, report and API.
+  - **6 integration tests** (`uv run pytest -m blender`, auto-skipped without Blender) run the
+    real pipeline on a table, a sofa and an armchair. They parse the GLB and the OBJ with the
+    standard library to independently check Y-up axes, real size and the SKU in `extras`,
+    re-import the FBX to check its size and transforms, and assert that injected defects are
+    caught.
 
 ```bash
 uv run pytest              # fast suite
