@@ -107,6 +107,11 @@ class AssetPaths:
         return self.obj.with_suffix(".mtl")
 
     @property
+    def fbx(self) -> Path:
+        """Autodesk FBX for game engines; materials are embedded, so one file."""
+        return self.folder / f"{self.sku}.fbx"
+
+    @property
     def thumbnail(self) -> Path:
         return self.folder / "thumbnail.png"
 
@@ -156,7 +161,7 @@ def generate_assets(
     *,
     thumbnails: bool = True,
 ) -> list[GenerateOutcome]:
-    """Build .blend + .glb + .obj (+ thumbnail) per product in one Blender batch; record results."""
+    """Build .blend/.glb/.obj/.fbx (+ thumbnail) per product in one Blender batch; record them."""
     if not products:
         return []
     items, asset_ids = [], {}
@@ -173,6 +178,7 @@ def generate_assets(
                     "blend_path": runner.to_blender_path(paths.blend),
                     "glb_path": runner.to_blender_path(paths.glb),
                     "obj_path": runner.to_blender_path(paths.obj),
+                    "fbx_path": runner.to_blender_path(paths.fbx),
                     "thumbnail_path": runner.to_blender_path(paths.thumbnail)
                     if thumbnails
                     else None,
@@ -195,6 +201,7 @@ def generate_assets(
                     blend_path=str(paths.blend),
                     glb_path=str(paths.glb),
                     obj_path=str(paths.obj),
+                    fbx_path=str(paths.fbx),
                     thumbnail_path=str(paths.thumbnail) if thumbnails else None,
                     triangle_count=result.data["triangle_count"],
                     timings=result.data.get("timings", {}),

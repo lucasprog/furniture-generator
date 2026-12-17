@@ -89,7 +89,14 @@ def test_deliverables_exist(pipeline_run):
     db = pipeline_run["db"]
     for sku in ("IT-TABLE", "IT-SOFA"):
         asset = db.latest_asset(sku)
-        for key in ("blend_path", "glb_path", "obj_path", "thumbnail_path", "report_path"):
+        for key in (
+            "blend_path",
+            "glb_path",
+            "obj_path",
+            "fbx_path",
+            "thumbnail_path",
+            "report_path",
+        ):
             assert Path(asset[key]).stat().st_size > 0, (sku, key)
         assert db.product_status(sku) == "validated"
 
@@ -125,6 +132,23 @@ def test_obj_is_y_up_with_real_size_and_materials(pipeline_run):
     # The .obj points to its material library by file name only (no machine paths).
     assert f"mtllib {obj_path.with_suffix('.mtl').name}" in lines
     assert "newmtl" in obj_path.with_suffix(".mtl").read_text()
+
+
+def test_fbx_reimports_at_real_size_without_transforms(pipeline_run):
+    """Import the FBX back into Blender: the unit and axis settings must round-trip, so
+    the table is 1.40 x 0.80 x 0.74 m, resting on the floor, with clean transforms."""
+    db, runner, settings = pipeline_run["db"], pipeline_run["runner"], pipeline_run["settings"]
+    fbx = Path(db.latest_asset("IT-TABLE")["fbx_path"])
+    measured = runner.run("measure", [{"sku": "fbx", "path": runner.to_blender_path(fbx)}])
+    facts = measured["fbx"].data["facts"]
+    assert facts["source_format"] == "fbx"
+    lo, hi = facts["bbox_min"], facts["bbox_max"]
+    size = [h - low for h, low in zip(hi, lo, strict=True)]
+    assert size == pytest.approx([1.40, 0.80, 0.74], abs=1e-3)  # Z-up again inside Blender
+    assert lo[2] == pytest.approx(0, abs=1e-4)
+    report = evaluate(facts, db.get_product("IT-TABLE"), settings)
+    transforms = next(c for c in report.checks if c.name == "transforms_applied")
+    assert transforms.passed, transforms.message
 
 
 def test_validator_catches_injected_defects(pipeline_run):

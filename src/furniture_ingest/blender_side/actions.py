@@ -62,6 +62,11 @@ def generate(item: dict[str, Any]) -> dict[str, Any]:
         export.export_obj(obj, item["obj_path"])
         timings["blender.export_obj"] = time.perf_counter() - t
 
+    if item.get("fbx_path"):
+        t = time.perf_counter()
+        export.export_fbx(obj, item["fbx_path"])
+        timings["blender.export_fbx"] = time.perf_counter() - t
+
     engine = None
     if item.get("thumbnail_path"):
         t = time.perf_counter()
@@ -77,10 +82,18 @@ def generate(item: dict[str, Any]) -> dict[str, Any]:
 
 
 def _open(path: str) -> None:
-    """Load an asset: .blend files are opened, .glb files imported into an empty scene."""
+    """Load an asset: .blend files are opened, .glb/.fbx files imported into an empty scene."""
     if path.lower().endswith(".glb"):
         reset_scene()
         bpy.ops.import_scene.gltf(filepath=path)
+    elif path.lower().endswith(".fbx"):
+        reset_scene()
+        export._ensure_addon("io_scene_fbx")
+        # Mirror the export settings: convert Y-up back to Z-up IN THE MESH DATA. By default
+        # the importer would put that conversion on the object as a 90 degree X rotation.
+        bpy.ops.import_scene.fbx(
+            filepath=path, axis_forward="-Z", axis_up="Y", bake_space_transform=True
+        )
     else:
         bpy.ops.wm.open_mainfile(filepath=path)
 
@@ -95,7 +108,7 @@ def measure(item: dict[str, Any]) -> dict[str, Any]:
     t = time.perf_counter()
     _open(item["path"])
     facts = measure_mod.measure_scene()
-    facts["source_format"] = "glb" if item["path"].lower().endswith(".glb") else "blend"
+    facts["source_format"] = Path(item["path"]).suffix.lower().lstrip(".")
     if item.get("topology_path"):
         _open(item["topology_path"])
         topology = measure_mod.measure_scene()

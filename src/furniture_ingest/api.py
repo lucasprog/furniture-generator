@@ -156,6 +156,7 @@ def create_app(
                 "links": {
                     "glb": f"/products/{sku}/glb",
                     "obj": f"/products/{sku}/obj",
+                    "fbx": f"/products/{sku}/fbx",
                     "thumbnail": f"/products/{sku}/thumbnail",
                     "report": f"/products/{sku}/report",
                 },
@@ -191,6 +192,12 @@ def create_app(
             media_type="application/zip",
             headers={"Content-Disposition": f'attachment; filename="{sku}_obj.zip"'},
         )
+
+    @app.get("/products/{sku}/fbx")
+    def product_fbx(sku: str) -> FileResponse:
+        response = asset_file(sku, "fbx_path", "application/octet-stream")
+        response.headers["Content-Disposition"] = f'attachment; filename="{sku}.fbx"'
+        return response
 
     @app.get("/products/{sku}/thumbnail")
     def product_thumbnail(sku: str) -> FileResponse:

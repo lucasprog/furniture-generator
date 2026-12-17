@@ -76,6 +76,7 @@ export function Result({ product }: { product: ProductStatus }) {
 
       <div className="downloads">
         <a className="button" href={asset.links.obj}>Download OBJ</a>
+        <a className="button secondary" href={asset.links.fbx}>Download FBX</a>
         <a className="button secondary" href={asset.links.glb} download>Download GLB</a>
         <a className="button secondary" href={asset.links.report} target="_blank" rel="noreferrer">
           Validation report

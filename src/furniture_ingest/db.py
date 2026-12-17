@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS generated_assets (
     params            TEXT NOT NULL,     -- JSON job spec sent to Blender
     glb_path          TEXT,
     obj_path          TEXT,
+    fbx_path          TEXT,
     blend_path        TEXT,
     thumbnail_path    TEXT,
     report_path       TEXT,
@@ -115,8 +116,12 @@ class Database:
         """Add columns introduced after a database was created. CREATE TABLE IF NOT EXISTS
         never changes an existing table, so new columns need an explicit ALTER TABLE."""
         columns = {r["name"] for r in self.conn.execute("PRAGMA table_info(generated_assets)")}
-        if "obj_path" not in columns:
-            self.conn.execute("ALTER TABLE generated_assets ADD COLUMN obj_path TEXT")
+        added = False
+        for column in ("obj_path", "fbx_path"):
+            if column not in columns:
+                self.conn.execute(f"ALTER TABLE generated_assets ADD COLUMN {column} TEXT")
+                added = True
+        if added:
             self.conn.commit()
 
     def close(self) -> None:
@@ -312,6 +317,7 @@ class Database:
             "status",
             "glb_path",
             "obj_path",
+            "fbx_path",
             "blend_path",
             "thumbnail_path",
             "report_path",

@@ -65,6 +65,52 @@ def export_obj(obj: bpy.types.Object, path: str) -> None:
     )
 
 
+def _ensure_addon(module: str) -> None:
+    """Switch on a bundled add-on (GUI: Edit > Preferences > Add-ons, tick the box).
+    The FBX exporter is a Python add-on shipped with Blender, on by default, but a custom
+    or stripped-down Blender setup may have it off; enabling it ourselves removes that risk."""
+    import addon_utils
+
+    loaded_default, loaded_state = addon_utils.check(module)
+    if not loaded_state:
+        addon_utils.enable(module, default_set=True)
+
+
+def export_fbx(obj: bpy.types.Object, path: str) -> None:
+    """Export one object as Autodesk FBX, the usual format for Unity, Unreal, Maya and 3ds Max.
+
+    GUI equivalent: select the object, File > Export > FBX (.fbx), "Selected Objects".
+    Unlike OBJ, the materials live INSIDE the .fbx, so it is a single file.
+    * apply_scale_options="FBX_SCALE_ALL": FBX files usually count in centimeters while we
+      model in meters. This writes the unit conversion into the file itself, so a 1.4 m
+      table imports as 1.4 m in game engines, not 100x too big or too small.
+    * axis_forward/axis_up + bake_space_transform: convert Blender's Z-up to the Y-up most
+      tools expect by rotating the DATA (like glTF/OBJ), instead of leaving a 90 degree
+      rotation on the object that would show up as an unapplied transform after import.
+    * object_types={"MESH"}, add_leaf_bones/bake_anim off: no cameras, armatures or
+      animation, just the furniture.
+    """
+    _ensure_addon("io_scene_fbx")
+    bpy.ops.object.select_all(action="DESELECT")
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+    bpy.ops.export_scene.fbx(
+        filepath=path,
+        use_selection=True,
+        object_types={"MESH"},
+        apply_unit_scale=True,
+        apply_scale_options="FBX_SCALE_ALL",
+        axis_forward="-Z",
+        axis_up="Y",
+        bake_space_transform=True,
+        use_mesh_modifiers=True,
+        mesh_smooth_type="FACE",
+        add_leaf_bones=False,
+        bake_anim=False,
+        path_mode="STRIP",
+    )
+
+
 def _look_at(cam: bpy.types.Object, target: Vector) -> None:
     direction = target - cam.location
     cam.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()

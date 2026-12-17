@@ -36,7 +36,7 @@ export interface ProductStatus {
     error: string | null
     timings_s: Record<string, number>
     failed_checks: FailedCheck[]
-    links: { glb: string; obj: string; thumbnail: string; report: string }
+    links: { glb: string; obj: string; fbx: string; thumbnail: string; report: string }
   }
 }
 

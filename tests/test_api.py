@@ -27,7 +27,7 @@ class FakeBlender:
         out = {}
         for item in items:
             if action == "generate":
-                for key in ("blend_path", "glb_path", "obj_path", "thumbnail_path"):
+                for key in ("blend_path", "glb_path", "obj_path", "fbx_path", "thumbnail_path"):
                     if item.get(key):
                         Path(item[key]).parent.mkdir(parents=True, exist_ok=True)
                         Path(item[key]).write_bytes(b"fake")
@@ -80,6 +80,11 @@ def test_submit_then_poll_then_download(client):
     names = zipfile.ZipFile(io.BytesIO(obj.content)).namelist()
     assert sorted(names) == ["TBL-OAK-160.mtl", "TBL-OAK-160.obj"]
 
+    assert status["asset"]["links"]["fbx"] == "/products/TBL-OAK-160/fbx"
+    fbx = client.get("/products/TBL-OAK-160/fbx")
+    assert fbx.status_code == 200
+    assert 'filename="TBL-OAK-160.fbx"' in fbx.headers["content-disposition"]
+
 
 def test_options_lists_form_choices(client):
     options = client.get("/options").json()
@@ -99,6 +104,7 @@ def test_unknown_sku_and_missing_files(client):
     assert client.get("/products/NOPE").status_code == 404
     assert client.get("/products/NOPE/glb").status_code == 404
     assert client.get("/products/NOPE/obj").status_code == 404
+    assert client.get("/products/NOPE/fbx").status_code == 404
 
 
 def test_web_panel_served_when_built(tmp_path):

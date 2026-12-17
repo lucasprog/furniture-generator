@@ -29,11 +29,11 @@ its catalog dimensions and validated to match them.*
 | Step | Command | Output |
 |---|---|---|
 | 1. **Ingest** | `furniture-ingest ingest catalog.json catalog.csv` | Products normalized to meters in SQLite; every bad row explained, the batch never aborts |
-| 2. **Generate** | `furniture-ingest generate` | Per product: `.blend`, `.glb`, `.obj` + `.mtl`, `thumbnail.png` (headless Blender, one process per batch) |
+| 2. **Generate** | `furniture-ingest generate` | Per product: `.blend`, `.glb`, `.obj` + `.mtl`, `.fbx`, `thumbnail.png` (headless Blender, one process per batch) |
 | 3. **Validate** | `furniture-ingest validate` | Per product: `validation_report.json` with 11 checks, each failure with a reason and a fix |
 | 4. **Report** | `furniture-ingest report [--json out.json] [--html out.html]` | Status per product, failures, rejected rows, timings per stage; `--html` writes one self-contained page with thumbnails |
-| (API) | `furniture-ingest serve` | `POST /products`, `GET /products/{sku}`, download GLB/OBJ/thumbnail/report |
-| (Panel) | `furniture-ingest serve` → http://127.0.0.1:8000/ | React form: type dimensions, **Generate model**, preview in 3D, download the OBJ |
+| (API) | `furniture-ingest serve` | `POST /products`, `GET /products/{sku}`, download GLB/OBJ/FBX/thumbnail/report |
+| (Panel) | `furniture-ingest serve` → http://127.0.0.1:8000/ | React form: type dimensions, **Generate model**, preview in 3D, download OBJ/FBX/GLB |
 
 Supported categories: **table** (incl. desk, coffee table), **chair**, **shelf** (bookcase), **sofa** (couch).
 Units: **m, cm, mm, in** (decimal commas like `"45,5"` accepted).
@@ -102,7 +102,7 @@ src/furniture_ingest/
     ├── layouts.py      #   parametric recipes (pure Python, unit-tested)
     ├── mesh_builder.py #   bmesh: boxes, lathe, bend, normals, UVs
     ├── materials.py    #   Principled BSDF presets, sRGB → linear
-    ├── export.py       #   GLB + OBJ export, thumbnail studio
+    ├── export.py       #   GLB + OBJ + FBX export, thumbnail studio
     ├── measure.py      #   facts for validation
     ├── actions.py      #   generate / measure / inject_defects
     └── entry.py        #   `blender -b -P entry.py -- job.json`
@@ -302,6 +302,7 @@ curl localhost:8000/products/API-SHELF-4
 
 curl -o shelf.glb localhost:8000/products/API-SHELF-4/glb
 curl -o shelf_obj.zip localhost:8000/products/API-SHELF-4/obj   # .obj + .mtl (materials)
+curl -o shelf.fbx localhost:8000/products/API-SHELF-4/fbx       # materials embedded
 ```
 
 `GET /options` lists categories, units and each category's plausible size range (used by the
@@ -312,13 +313,21 @@ Invalid records get a `422` listing every field error with its suggestion. Valid
 processed in a background task. A lock serializes Blender runs (heavy, and SQLite has one
 writer); a production deployment would use a job queue and workers instead.
 
+### Export formats
+
+| Format | For | Notes |
+|---|---|---|
+| GLB | web, AR, three.js, model-viewer | what validation measures; Y-up, meters |
+| OBJ + MTL | almost any 3D tool | geometry in `.obj`, colors in `.mtl`; served as a zip |
+| FBX | Unity, Unreal, Maya, 3ds Max | materials embedded; `FBX_SCALE_ALL` so 1 m stays 1 m in engines, axis conversion baked into the mesh (no stray 90° rotation). A Blender test re-imports it and checks size + clean transforms |
+
 ## Web panel
 
 A small React app (Vite + TypeScript, in `web/`) on top of the HTTP API: pick a category,
 type width/depth/height in m, cm, mm or in, choose a material and color, press
 **Generate model**. The page polls the job, then shows the thumbnail, a rotatable 3D
 preview of the GLB (`<model-viewer>`), the validation result, and **Download OBJ** (a zip
-with `.obj` + `.mtl`) / **Download GLB**. Invalid input is shown next to its field, with
+with `.obj` + `.mtl`) / **Download FBX** / **Download GLB**. Invalid input is shown next to its field, with
 the API's suggestion (e.g. *"value is plausible if the unit is 'cm' instead of 'm'"*).
 
 ```bash
