@@ -57,6 +57,11 @@ def generate(item: dict[str, Any]) -> dict[str, Any]:
         export.export_glb(obj, item["glb_path"])
         timings["blender.export_glb"] = time.perf_counter() - t
 
+    if item.get("obj_path"):
+        t = time.perf_counter()
+        export.export_obj(obj, item["obj_path"])
+        timings["blender.export_obj"] = time.perf_counter() - t
+
     engine = None
     if item.get("thumbnail_path"):
         t = time.perf_counter()

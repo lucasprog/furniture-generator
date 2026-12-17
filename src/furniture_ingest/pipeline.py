@@ -98,6 +98,15 @@ class AssetPaths:
         return self.folder / f"{self.sku}.glb"
 
     @property
+    def obj(self) -> Path:
+        """Wavefront OBJ; Blender writes the matching .mtl (materials) next to it."""
+        return self.folder / f"{self.sku}.obj"
+
+    @property
+    def mtl(self) -> Path:
+        return self.obj.with_suffix(".mtl")
+
+    @property
     def thumbnail(self) -> Path:
         return self.folder / "thumbnail.png"
 
@@ -147,7 +156,7 @@ def generate_assets(
     *,
     thumbnails: bool = True,
 ) -> list[GenerateOutcome]:
-    """Build .blend + .glb (+ thumbnail) per product in one Blender batch; record results."""
+    """Build .blend + .glb + .obj (+ thumbnail) per product in one Blender batch; record results."""
     if not products:
         return []
     items, asset_ids = [], {}
@@ -163,6 +172,7 @@ def generate_assets(
                     **params,
                     "blend_path": runner.to_blender_path(paths.blend),
                     "glb_path": runner.to_blender_path(paths.glb),
+                    "obj_path": runner.to_blender_path(paths.obj),
                     "thumbnail_path": runner.to_blender_path(paths.thumbnail)
                     if thumbnails
                     else None,
@@ -184,6 +194,7 @@ def generate_assets(
                     status="generated",
                     blend_path=str(paths.blend),
                     glb_path=str(paths.glb),
+                    obj_path=str(paths.obj),
                     thumbnail_path=str(paths.thumbnail) if thumbnails else None,
                     triangle_count=result.data["triangle_count"],
                     timings=result.data.get("timings", {}),

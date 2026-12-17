@@ -25,7 +25,7 @@ class FakeBlender:
         out = {}
         for item in items:
             if action == "generate":
-                for key in ("blend_path", "glb_path", "thumbnail_path"):
+                for key in ("blend_path", "glb_path", "obj_path", "thumbnail_path"):
                     if item.get(key):
                         Path(item[key]).parent.mkdir(parents=True, exist_ok=True)
                         Path(item[key]).write_bytes(b"fake")

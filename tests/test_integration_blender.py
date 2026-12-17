@@ -89,7 +89,7 @@ def test_deliverables_exist(pipeline_run):
     db = pipeline_run["db"]
     for sku in ("IT-TABLE", "IT-SOFA"):
         asset = db.latest_asset(sku)
-        for key in ("blend_path", "glb_path", "thumbnail_path", "report_path"):
+        for key in ("blend_path", "glb_path", "obj_path", "thumbnail_path", "report_path"):
             assert Path(asset[key]).stat().st_size > 0, (sku, key)
         assert db.product_status(sku) == "validated"
 
@@ -110,6 +110,21 @@ def test_glb_is_y_up_with_real_size_and_sku(pipeline_run):
     # glTF is Y-up: X = width, Y = height, Z = depth. 72 x 35 x 33 inches.
     assert size == pytest.approx([72 * 0.0254, 33 * 0.0254, 35 * 0.0254], abs=1e-4)
     assert lo[1] == pytest.approx(0, abs=1e-5)  # resting on the floor
+
+
+def test_obj_is_y_up_with_real_size_and_materials(pipeline_run):
+    obj_path = Path(pipeline_run["db"].latest_asset("IT-TABLE")["obj_path"])
+    lines = obj_path.read_text().splitlines()
+    vertices = [tuple(map(float, ln.split()[1:4])) for ln in lines if ln.startswith("v ")]
+    lo = [min(v[i] for v in vertices) for i in range(3)]
+    hi = [max(v[i] for v in vertices) for i in range(3)]
+    # Y-up like glTF: X = width, Y = height, Z = depth. 140 x 80 x 74 cm.
+    size = [h - low for h, low in zip(hi, lo, strict=True)]
+    assert size == pytest.approx([1.40, 0.74, 0.80], abs=1e-4)
+    assert lo[1] == pytest.approx(0, abs=1e-5)
+    # The .obj points to its material library by file name only (no machine paths).
+    assert f"mtllib {obj_path.with_suffix('.mtl').name}" in lines
+    assert "newmtl" in obj_path.with_suffix(".mtl").read_text()
 
 
 def test_validator_catches_injected_defects(pipeline_run):

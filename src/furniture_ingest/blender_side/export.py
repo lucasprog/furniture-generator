@@ -36,6 +36,35 @@ def export_glb(obj: bpy.types.Object, path: str) -> None:
     )
 
 
+def export_obj(obj: bpy.types.Object, path: str) -> None:
+    """Export one object as Wavefront OBJ (+ a .mtl file with its materials).
+
+    GUI equivalent: select the object, File > Export > Wavefront (.obj).
+    OBJ is the oldest, most widely supported mesh format: almost every 3D tool opens it.
+    It stores only geometry (vertices, faces, UVs, normals); colors go in a separate
+    .mtl ("material library") file written next to it, which the .obj references by name.
+    * forward_axis/up_axis: OBJ has no fixed convention, but -Z forward / Y up is what
+      most tools expect. Like glTF, the exporter rotates the DATA on the way out.
+    * export_triangulated_mesh=False: keep quads, so the file stays easy to edit.
+    * path_mode="STRIP": write file names only, no absolute paths from this machine.
+    """
+    bpy.ops.object.select_all(action="DESELECT")
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+    bpy.ops.wm.obj_export(
+        filepath=path,
+        export_selected_objects=True,
+        forward_axis="NEGATIVE_Z",
+        up_axis="Y",
+        apply_modifiers=True,
+        export_normals=True,
+        export_uv=True,
+        export_materials=True,
+        export_triangulated_mesh=False,
+        path_mode="STRIP",
+    )
+
+
 def _look_at(cam: bpy.types.Object, target: Vector) -> None:
     direction = target - cam.location
     cam.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()

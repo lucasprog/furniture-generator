@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS generated_assets (
     generator_version TEXT NOT NULL,
     params            TEXT NOT NULL,     -- JSON job spec sent to Blender
     glb_path          TEXT,
+    obj_path          TEXT,
     blend_path        TEXT,
     thumbnail_path    TEXT,
     report_path       TEXT,
@@ -107,7 +108,16 @@ class Database:
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.conn.executescript(SCHEMA)
+        self._migrate()
         self._tx_depth = 0
+
+    def _migrate(self) -> None:
+        """Add columns introduced after a database was created. CREATE TABLE IF NOT EXISTS
+        never changes an existing table, so new columns need an explicit ALTER TABLE."""
+        columns = {r["name"] for r in self.conn.execute("PRAGMA table_info(generated_assets)")}
+        if "obj_path" not in columns:
+            self.conn.execute("ALTER TABLE generated_assets ADD COLUMN obj_path TEXT")
+            self.conn.commit()
 
     def close(self) -> None:
         self.conn.close()
@@ -301,6 +311,7 @@ class Database:
         {
             "status",
             "glb_path",
+            "obj_path",
             "blend_path",
             "thumbnail_path",
             "report_path",
