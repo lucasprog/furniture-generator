@@ -258,9 +258,9 @@ def select_for_validation(
 
 
 def _deliverables(asset: Any) -> dict[str, int | None]:
-    """Size in bytes of each expected output file (None = not expected, 0 = missing)."""
+    """Size in bytes of each expected output file (None = no path recorded, 0 = missing)."""
     out: dict[str, int | None] = {}
-    for key in ("glb_path", "thumbnail_path"):
+    for key in ("glb_path", "obj_path", "fbx_path", "thumbnail_path"):
         name = key.removesuffix("_path")
         if asset[key]:
             path = Path(asset[key])

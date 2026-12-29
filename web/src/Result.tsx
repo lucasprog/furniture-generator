@@ -63,7 +63,7 @@ export function Result({ product }: { product: ProductStatus }) {
       <p className="meta">
         {product.category}
         {product.variant && product.variant !== 'standard' && <> · {product.variant}</>}
-        {product.leg_style && <> · {product.leg_style} legs</>} · {d.width} × {d.depth} × {d.height} m · {asset.triangle_count?.toLocaleString()} triangles
+        {product.leg_style && <> · {product.leg_style} legs</>} · {d.width} × {d.depth} × {d.height} m · {asset.triangle_count?.toLocaleString('en-US')} triangles
         {total > 0 && <> · Blender {total.toFixed(1)} s</>}
       </p>
 

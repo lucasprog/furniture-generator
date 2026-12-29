@@ -1,8 +1,8 @@
 {
   "sku": "SOF-GRY-3S",
-  "asset_id": 7,
+  "asset_id": 1,
   "category": "sofa",
-  "generator_version": "1.0.0",
+  "generator_version": "1.2.0",
   "status": "pass",
   "declared_dimensions_m": {
     "width": 2.1,
@@ -53,7 +53,7 @@
       "details": {
         "bbox_min_z": 0.0,
         "footprint_center_xy": [
-          5.960464477539063e-8,
+          0.0,
           0.0
         ]
       }
@@ -116,10 +116,10 @@
       "name": "polycount_within_budget",
       "passed": true,
       "severity": "error",
-      "message": "1188 triangles (budget 15000 for a sofa)",
+      "message": "996 triangles (budget 15000 for a sofa)",
       "suggestion": null,
       "details": {
-        "triangle_count": 1188,
+        "triangle_count": 996,
         "budget": 15000
       }
     },
@@ -154,8 +154,10 @@
       "suggestion": null,
       "details": {
         "bytes": {
-          "glb": 43152,
-          "thumbnail": 272793
+          "glb": 38156,
+          "obj": 52760,
+          "fbx": 39484,
+          "thumbnail": 272572
         },
         "measured_format": "glb"
       }
@@ -166,5 +168,5 @@
     "errors": 0,
     "warnings": 0
   },
-  "validated_at": "2026-11-12T20:22:50+00:00"
+  "validated_at": "2026-12-29T14:42:22+00:00"
 }

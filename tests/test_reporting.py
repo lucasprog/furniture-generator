@@ -31,7 +31,7 @@ def test_report_counts_failures_and_timings(tmp_path):
     generate_assets(db, settings, runner, Metrics(), db.list_products())
     for product in db.list_products():  # the fake runner writes no files
         asset = db.latest_asset(product.sku)
-        for key in ("glb_path", "thumbnail_path"):
+        for key in ("glb_path", "obj_path", "fbx_path", "thumbnail_path"):
             Path(asset[key]).parent.mkdir(parents=True, exist_ok=True)
             Path(asset[key]).write_bytes(b"x")
     validate_assets(db, settings, runner, Metrics(), db.list_products())

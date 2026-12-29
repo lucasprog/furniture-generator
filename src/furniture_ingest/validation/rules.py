@@ -16,6 +16,8 @@ from furniture_ingest.validation.report import CheckResult, Severity, Validation
 
 Facts = dict[str, Any]
 AXES = ("width", "depth", "height")
+DELIVERABLES = ("glb", "obj", "fbx", "thumbnail")  # files the host must report on
+REQUIRED_DELIVERABLES = ("glb", "obj", "fbx")  # `generate` always writes these
 Check = Callable[[Facts, Product, Settings], CheckResult]
 
 
@@ -221,15 +223,34 @@ def check_materials(facts: Facts, product: Product, settings: Settings) -> Check
 
 
 def check_deliverables(facts: Facts, product: Product, settings: Settings) -> CheckResult:
-    files = facts.get("deliverables", {})
-    missing = [name for name, size in files.items() if size == 0]
+    """Sizes in bytes per file: 0 = missing or empty on disk, None = no path was recorded.
+
+    Every model format is offered for download, so all are required: an older asset recorded
+    without one of them fails and must be regenerated. A None thumbnail is a choice
+    (`generate --no-thumbnails`) and passes, but the host must still report it: a name absent
+    from the facts means nobody looked for the file, which must never count as "present".
+    """
+    files = facts.get("deliverables") or {}
+    problems = []
+    for name in DELIVERABLES:
+        if name not in files:
+            problems.append(f"{name} (not checked)")
+        elif files[name] is None and name in REQUIRED_DELIVERABLES:
+            problems.append(f"{name} (never generated)")
+        elif files[name] == 0:
+            problems.append(f"{name} (missing or empty)")
+    skipped = [name for name in DELIVERABLES if name in files and files[name] is None]
+    if problems:
+        message = f"output file problem(s): {', '.join(problems)}"
+    elif skipped:
+        message = f"required output files exist and are non-empty (skipped: {', '.join(skipped)})"
+    else:
+        message = "all output files exist and are non-empty"
     return CheckResult(
         name="deliverables_present",
-        passed=not missing,
-        message="all output files exist and are non-empty"
-        if not missing
-        else f"missing or empty output file(s): {', '.join(missing)}",
-        suggestion=None if not missing else "re-run `furniture-ingest generate --force <sku>`",
+        passed=not problems,
+        message=message,
+        suggestion=None if not problems else "re-run `furniture-ingest generate --force <sku>`",
         details={"bytes": files, "measured_format": facts.get("source_format")},
     )
 

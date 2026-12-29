@@ -13,6 +13,7 @@ from furniture_ingest.metrics import Metrics
 from furniture_ingest.models import Product
 from furniture_ingest.pipeline import generate_assets, validate_assets
 from furniture_ingest.validation import Severity, evaluate
+from furniture_ingest.validation.rules import DELIVERABLES
 from tests.test_generate import FakeRunner
 
 # Real facts measured by Blender on the generated TBL-OAK-160 (1.6 x 0.9 x 0.75 m).
@@ -38,7 +39,8 @@ GOOD_FACTS = {
     "zero_area_uv_faces": 0,
     "material_slots": ["TBL-OAK-160_oak", "TBL-OAK-160_oak"],
     "source_format": "glb",
-    "deliverables": {"glb": 43152, "thumbnail": 125810},  # added by the host (file sizes)
+    # Added by the host: file sizes in bytes.
+    "deliverables": {"glb": 43152, "obj": 61440, "fbx": 52480, "thumbnail": 125810},
 }
 
 
@@ -101,7 +103,8 @@ def test_tolerance_absorbs_float32_noise_and_small_deltas():
         ({"triangle_count": 50_000}, "polycount_within_budget", "Decimate"),
         ({"material_slots": [None]}, "materials_assigned", "Material"),
         ({"mesh_object_count": 3}, "single_mesh_object", "Ctrl+J"),
-        ({"deliverables": {"glb": 0, "thumbnail": 10}}, "deliverables_present", "--force"),
+        ({"deliverables": {"glb": 0, "obj": 9, "fbx": 9, "thumbnail": 9}}, "deliverables_present",
+         "--force"),
         ({"bbox_min": [-0.8, -0.45, 0.1], "bbox_max": [0.8, 0.45, 0.85]}, "origin_at_floor_center",
          "floor"),
     ],
@@ -112,6 +115,48 @@ def test_each_defect_fails_its_check_with_a_fix(changes, check_name, hint):
     assert check_name in failed
     assert hint in failed[check_name].suggestion
     assert report.status == "fail"
+
+
+ALL_UNCHECKED = ", ".join(f"{name} (not checked)" for name in DELIVERABLES)
+
+
+@pytest.mark.parametrize(
+    ("deliverables", "problem"),
+    [
+        (None, ALL_UNCHECKED),
+        ({}, ALL_UNCHECKED),
+        ({"glb": 9, "obj": 9, "fbx": 9}, "thumbnail (not checked)"),
+        ({"glb": 9, "thumbnail": 9}, "obj (not checked), fbx (not checked)"),
+        # Older assets, recorded before a format existed:
+        ({"glb": None, "obj": 9, "fbx": 9, "thumbnail": 9}, "glb (never generated)"),
+        ({"glb": 9, "obj": None, "fbx": None, "thumbnail": 9},
+         "obj (never generated), fbx (never generated)"),
+        ({"glb": 0, "obj": 9, "fbx": 9, "thumbnail": 9}, "glb (missing or empty)"),
+        ({"glb": 9, "obj": 0, "fbx": 9, "thumbnail": 9}, "obj (missing or empty)"),
+        ({"glb": 9, "obj": 9, "fbx": 0, "thumbnail": 9}, "fbx (missing or empty)"),
+        ({"glb": 9, "obj": 9, "fbx": 9, "thumbnail": 0}, "thumbnail (missing or empty)"),
+    ],
+)  # fmt: skip
+def test_deliverables_never_pass_unchecked(deliverables, problem):
+    failed = _failed(evaluate(_facts(deliverables=deliverables), _table(), Settings()))
+    assert set(failed) == {"deliverables_present"}
+    assert failed["deliverables_present"].message.endswith(f": {problem}")
+    assert "--force" in failed["deliverables_present"].suggestion
+
+
+def test_missing_deliverables_fact_fails():
+    facts = _facts()
+    del facts["deliverables"]
+    assert set(_failed(evaluate(facts, _table(), Settings()))) == {"deliverables_present"}
+
+
+def test_skipped_thumbnail_passes_and_is_reported():
+    """`generate --no-thumbnails` is a supported choice, not a defect."""
+    facts = _facts(deliverables={"glb": 9, "obj": 9, "fbx": 9, "thumbnail": None})
+    report = evaluate(facts, _table(), Settings())
+    assert report.status == "pass"
+    check = next(c for c in report.checks if c.name == "deliverables_present")
+    assert "skipped: thumbnail" in check.message
 
 
 def test_warnings_do_not_fail_the_asset():
@@ -150,7 +195,12 @@ def test_validate_pipeline_writes_report_and_statuses(tmp_path):
     runner = MeasuringFakeRunner({"TBL-OAK-160": _facts(scale=[1.1, 1.1, 1.1])})
     generate_assets(db, settings, runner, Metrics(), db.list_products())
     asset = db.latest_asset("TBL-OAK-160")
-    for key in ("glb_path", "thumbnail_path"):  # the fake runner writes no files
+    for key in (
+        "glb_path",
+        "obj_path",
+        "fbx_path",
+        "thumbnail_path",
+    ):  # the fake runner writes no files
         Path(asset[key]).parent.mkdir(parents=True, exist_ok=True)
         Path(asset[key]).write_bytes(b"x")
 
