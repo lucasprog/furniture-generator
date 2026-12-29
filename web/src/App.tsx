@@ -14,6 +14,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null)
   const [sku, setSku] = useState<string | null>(null)
   const [product, setProduct] = useState<ProductStatus | null>(null)
+  const [submitting, setSubmitting] = useState(false)
   const timer = useRef<number | undefined>(undefined)
 
   useEffect(() => {
@@ -44,17 +45,23 @@ export default function App() {
   async function generate(input: ProductInput) {
     setFieldErrors([])
     setError(null)
-    setProduct(null)
+    setSubmitting(true)
     try {
       await submitProduct(input)
+      // Only now drop the previous model: if the submission is rejected there is no new job
+      // to wait for, so the page must stay on the finished one.
+      setProduct(null)
       setSku(input.sku)
     } catch (e) {
       if (e instanceof FieldErrors) setFieldErrors(e.errors)
       else setError((e as Error).message)
+    } finally {
+      setSubmitting(false)
     }
   }
 
-  const busy = sku !== null && (product === null || !FINAL_STATUSES.has(product.status))
+  const jobRunning = sku !== null && (product === null || !FINAL_STATUSES.has(product.status))
+  const busy = submitting || jobRunning
 
   return (
     <main>
