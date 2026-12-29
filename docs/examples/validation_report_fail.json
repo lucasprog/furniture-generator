@@ -168,10 +168,10 @@
     },
     {
       "name": "deliverables_present",
-      "passed": true,
+      "passed": false,
       "severity": "error",
-      "message": "all output files exist and are non-empty",
-      "suggestion": null,
+      "message": "output file problem(s): glb (not checked), obj (not checked), fbx (not checked), thumbnail (not checked)",
+      "suggestion": "re-run `furniture-ingest generate --force <sku>`",
       "details": {
         "bytes": {},
         "measured_format": "blend"
@@ -180,7 +180,7 @@
   ],
   "summary": {
     "checks": 11,
-    "errors": 5,
+    "errors": 6,
     "warnings": 0
   },
   "validated_at": "2026-11-12T20:29:19+00:00"

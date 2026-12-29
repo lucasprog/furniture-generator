@@ -5,15 +5,12 @@ Skipped automatically when Blender is not installed (FI_BLENDER_PATH).
 """
 
 import json
-import shutil
 import struct
-import uuid
 from pathlib import Path
 
 import pytest
 
 from furniture_ingest.blender import BlenderRunner
-from furniture_ingest.config import Settings
 from furniture_ingest.db import Database
 from furniture_ingest.metrics import Metrics
 from furniture_ingest.pipeline import generate_assets, ingest_catalog, validate_assets
@@ -21,7 +18,6 @@ from furniture_ingest.validation import evaluate
 
 pytestmark = pytest.mark.blender
 
-ROOT = Path(__file__).parent.parent
 CATALOG = [
     {"sku": "IT-TABLE", "name": "Test Table", "category": "table",
      "width": 140, "depth": 80, "height": 74, "unit": "cm", "material": "oak"},
@@ -47,16 +43,9 @@ def read_glb(path: Path) -> dict:
 
 
 @pytest.fixture(scope="module")
-def pipeline_run():
-    settings = Settings.from_env()
-    if not (Path(settings.blender_path).exists() or shutil.which(settings.blender_path)):
-        pytest.skip(f"Blender not found at {settings.blender_path}")
-    # Inside the repo (not /tmp) so a Windows Blender can reach it through D:\...
-    work = ROOT / "var" / "test-runs" / uuid.uuid4().hex[:8]
-    work.mkdir(parents=True)
-    settings = Settings(
-        blender_path=settings.blender_path, output_dir=work / "assets", db_path=work / "t.db"
-    )
+def pipeline_run(blender_settings):
+    settings = blender_settings
+    work = settings.db_path.parent
     catalog = work / "catalog.json"
     catalog.write_text(json.dumps(CATALOG))
 
@@ -76,7 +65,6 @@ def pipeline_run():
         "work": work,
     }
     db.close()
-    shutil.rmtree(work, ignore_errors=True)
 
 
 def test_bad_row_rejected_good_rows_pass(pipeline_run):

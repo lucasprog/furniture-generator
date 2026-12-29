@@ -54,7 +54,7 @@ def generate(item: dict[str, Any]) -> dict[str, Any]:
 
     if item.get("glb_path"):
         t = time.perf_counter()
-        export.export_glb(obj, item["glb_path"])
+        export.export_glb([obj], item["glb_path"])
         timings["blender.export_glb"] = time.perf_counter() - t
 
     if item.get("obj_path"):
@@ -118,27 +118,137 @@ def measure(item: dict[str, Any]) -> dict[str, Any]:
     return {"facts": facts, "timings": {"blender.measure": time.perf_counter() - t}}
 
 
+# --------------------------------------------------------------------------- defects
+# Each function breaks one thing, the way a careless edit in Blender would. Mesh defects edit
+# the vertices/faces (Edit Mode); object defects change what wraps the mesh (Object Mode).
+def _backrest(bm: bmesh.types.BMesh) -> list[bmesh.types.BMFace]:
+    """Faces of a chair's backrest: the main-material part that starts highest off the floor.
+    Parts are separate shells, so this is like hovering the backrest and pressing L."""
+    bm.faces.index_update()
+    primary = mesh_builder.ROLE_SLOT["primary"]
+    shells = [s for s in measure_mod._shells(bm) if s[0].material_index == primary]
+    return max(shells, key=lambda shell: min(v.co.z for f in shell for v in f.verts))
+
+
+def _flip_face(bm: bmesh.types.BMesh) -> None:
+    """Select one face, Mesh > Normals > Flip."""
+    bm.faces.ensure_lookup_table()
+    bm.faces[0].normal_flip()
+
+
+def _delete_face(bm: bmesh.types.BMesh) -> None:
+    """Select one face, X > Only Faces."""
+    bm.faces.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[bm.faces[-1]], context="FACES_ONLY")
+
+
+def _push_backrest(bm: bmesh.types.BMesh) -> None:
+    """Select the backrest (L), then G Y 0.05: it now sticks out behind the chair."""
+    for vert in {v for f in _backrest(bm) for v in f.verts}:
+        vert.co.y += 0.05
+
+
+def _lift_off_floor(bm: bmesh.types.BMesh) -> None:
+    """Select all in Edit Mode, G Z 0.05: the mesh floats while the origin stays at z=0."""
+    for vert in bm.verts:
+        vert.co.z += 0.05
+
+
+def _collapse_face(bm: bmesh.types.BMesh) -> None:
+    """Slide one side of a quad onto the opposite side (vertex snapping without a merge).
+
+    The face still exists and every edge still has two faces, so the mesh stays watertight,
+    but the face has zero area: it has no direction, so its normal is undefined.
+    """
+    quads = [f for f in _backrest(bm) if len(f.verts) == 4]
+    a, b, c, d = min(quads, key=lambda f: f.calc_area()).verts
+    c.co, d.co = b.co, a.co
+
+
+def _subdivide_heavily(bm: bmesh.types.BMesh) -> None:
+    """Subdivide everything, twice."""
+    for _ in range(2):
+        bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=2, use_grid_fill=True)
+
+
+def _scale_object(obj: bpy.types.Object) -> None:
+    """S 1.1 in Object Mode, without Ctrl+A afterwards."""
+    obj.scale = (1.1, 1.1, 1.1)
+
+
+def _remove_uvs(obj: bpy.types.Object) -> None:
+    """Object Data Properties > UV Maps > "-"."""
+    while obj.data.uv_layers:
+        obj.data.uv_layers.remove(obj.data.uv_layers[0])
+
+
+def _empty_material_slots(obj: bpy.types.Object) -> None:
+    """Material Properties > "X" on every slot: the slots stay, with nothing in them."""
+    for slot in obj.material_slots:
+        slot.material = None
+
+
+def _split_backrest(obj: bpy.types.Object) -> None:
+    """Select the backrest (L), then P > Selection: it becomes a second object."""
+    part = obj.copy()
+    part.data = obj.data.copy()
+    part.name = f"{obj.name}_backrest"
+    bpy.context.scene.collection.objects.link(part)
+    for target, keep_backrest in ((obj, False), (part, True)):
+        bm = bmesh.new()
+        bm.from_mesh(target.data)
+        backrest = set(_backrest(bm))
+        doomed = [f for f in bm.faces if (f in backrest) != keep_backrest]
+        bmesh.ops.delete(bm, geom=doomed, context="FACES")  # also removes their vertices
+        bm.to_mesh(target.data)
+        bm.free()
+
+
+# Applied in this order when several are requested. "bloat" is last of the mesh defects so
+# the others pick their face on the original mesh.
+MESH_DEFECTS: dict[str, Callable[[bmesh.types.BMesh], None]] = {
+    "flipped_face": _flip_face,
+    "hole": _delete_face,
+    "pushed_backrest": _push_backrest,
+    "off_floor": _lift_off_floor,
+    "collapsed_face": _collapse_face,
+    "bloat": _subdivide_heavily,
+}
+OBJECT_DEFECTS: dict[str, Callable[[bpy.types.Object], None]] = {
+    "unapplied_scale": _scale_object,
+    "no_uvs": _remove_uvs,
+    "no_materials": _empty_material_slots,
+    "split_part": _split_backrest,
+}
+
+
 def inject_defects(item: dict[str, Any]) -> dict[str, Any]:
     """Save a deliberately BROKEN copy of an asset. Used by tests and demos to prove the
-    validator catches real problems. Defects: hole, flipped_face, unapplied_scale, bloat."""
+    validator catches real problems.
+
+    item["defects"] names entries of MESH_DEFECTS / OBJECT_DEFECTS; the backrest ones need a
+    chair. With item["glb_path"] the broken model is also exported, so it can be measured
+    exactly like a real asset (GLB + .blend).
+    """
+    defects = set(item["defects"])
+    unknown = defects - MESH_DEFECTS.keys() - OBJECT_DEFECTS.keys()
+    if unknown:  # a typo must not produce a healthy "broken" asset
+        raise ValueError(f"unknown defects: {sorted(unknown)}")
     _open(item["path"])
     obj = next(o for o in bpy.data.objects if o.type == "MESH")
-    defects = set(item["defects"])
     bm = bmesh.new()
     bm.from_mesh(obj.data)
-    bm.faces.ensure_lookup_table()
-    if "flipped_face" in defects:  # like selecting one face and Mesh > Normals > Flip
-        bm.faces[0].normal_flip()
-    if "hole" in defects:  # like deleting one face (X > Only Faces)
-        bmesh.ops.delete(bm, geom=[bm.faces[-1]], context="FACES_ONLY")
-    if "bloat" in defects:  # like running Subdivide on everything, twice
-        for _ in range(2):
-            bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=2, use_grid_fill=True)
+    for name, break_mesh in MESH_DEFECTS.items():
+        if name in defects:
+            break_mesh(bm)
     bm.to_mesh(obj.data)
     bm.free()
-    if "unapplied_scale" in defects:  # like pressing S 1.1 in object mode, no Ctrl+A
-        obj.scale = (1.1, 1.1, 1.1)
+    for name, break_object in OBJECT_DEFECTS.items():
+        if name in defects:
+            break_object(obj)
     bpy.ops.wm.save_as_mainfile(filepath=item["out_path"])
+    if item.get("glb_path"):
+        export.export_glb([o for o in bpy.data.objects if o.type == "MESH"], item["glb_path"])
     return {"defects": sorted(defects)}
 
 

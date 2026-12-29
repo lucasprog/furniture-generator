@@ -127,8 +127,8 @@ var/jobs/                         # every Blender job, result and log, for debug
 ### Tests
 
 ```bash
-uv run pytest              # 780 tests, ~8 s, no Blender needed
-uv run pytest -m blender   # 6 tests with the real Blender, ~20 s
+uv run pytest              # 792 tests, ~8 s, no Blender needed
+uv run pytest -m blender   # 24 tests with the real Blender, ~1 min
 uv run ruff check . && uv run ruff format --check .
 cd web && npm run lint
 ```
@@ -407,18 +407,23 @@ Eleven checks per asset. Failures marked *error* block the asset; *warnings* are
 | `materials_assigned` | GLB | empty material slots | assign materials |
 | `single_mesh_object` | GLB | ≠ 1 mesh object | `Ctrl+J` join |
 | `no_degenerate_faces` *(warning)* | .blend | zero-area faces | Degenerate Dissolve |
-| `deliverables_present` | files | GLB or thumbnail missing/empty | regenerate |
+| `deliverables_present` | files | GLB, OBJ, FBX or thumbnail missing/empty, a model file never recorded, or files not checked at all (a thumbnail skipped with `--no-thumbnails` is fine) | regenerate |
 
-**Proof that it catches real defects.** The `inject_defects` action takes a good table and
+**Proof that it catches real defects.** `tests/test_broken_chair_blender.py` breaks a real chair
+one defect at a time, measures each copy like a shipped asset (GLB + .blend), and asserts exactly
+which checks fail. All 11 checks are covered, and the unbroken chair passes every one.
+
+Defects can also be combined: here the `inject_defects` action takes a good table and
 breaks it the way a careless edit would: deletes a face, flips a face, leaves a 1.1 object
-scale, subdivides to 78k triangles. The validator reports all five problems:
+scale, subdivides to 78k triangles. The validator reports all five problems, plus a
+sixth: the broken copy is only a .blend, with no output files to ship:
 
 ```jsonc
 // docs/examples/validation_report_fail.json (excerpt)
 {
   "sku": "TBL-OAK-160",
   "status": "fail",
-  "summary": { "checks": 11, "errors": 5, "warnings": 0 },
+  "summary": { "checks": 11, "errors": 6, "warnings": 0 },
   "checks": [
     { "name": "bbox_matches_declared", "passed": false,
       "message": "bounding box differs from declared dimensions on: width (1.7600 m vs 1.6000 m), depth (0.9900 m vs 0.9000 m), height (0.8250 m vs 0.7500 m)",
@@ -469,18 +474,18 @@ the cause. Topology now comes from the source mesh, delivery properties from the
     re-entrant transaction (generate went from 21 s to under 10 s).
   - The first EEVEE render compiles shaders (~2 s); later ones take ~0.35 s.
 - **Tests.**
-  - **780 unit tests** run in ~8 s without Blender: layouts (every category, variant and leg
+  - **792 unit tests** run in ~8 s without Blender: layouts (every category, variant and leg
     style over its whole size range), normalization, rules, retry logic (fake runner), DB and
     migrations, report and API.
-  - **6 integration tests** (`uv run pytest -m blender`, auto-skipped without Blender) run the
+  - **24 integration tests** (`uv run pytest -m blender`, auto-skipped without Blender) run the
     real pipeline on a table, a sofa and an armchair. They parse the GLB and the OBJ with the
     standard library to independently check Y-up axes, real size and the SKU in `extras`,
-    re-import the FBX to check its size and transforms, and assert that injected defects are
-    caught.
+    re-import the FBX to check its size and transforms, and break a chair in 15 ways to assert
+    that each defect fails exactly the expected checks.
 
 ```bash
 uv run pytest              # fast suite
-uv run pytest -m blender   # real Blender, ~20 s
+uv run pytest -m blender   # real Blender, ~1 min
 uv run ruff check . && uv run ruff format --check .
 ```
 

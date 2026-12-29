@@ -11,8 +11,9 @@ from mathutils import Vector
 THUMB_SIZE = 512
 
 
-def export_glb(obj: bpy.types.Object, path: str) -> None:
-    """Export one object as a binary glTF (.glb) - the format web viewers, AR and engines use.
+def export_glb(objects: list[bpy.types.Object], path: str) -> None:
+    """Export objects (normally just one) as a binary glTF (.glb), the format web viewers,
+    AR and engines use.
 
     GUI equivalent: select the object, File > Export > glTF 2.0, format "glTF Binary".
     * export_yup: glTF is Y-up, Blender is Z-up; the exporter rotates the DATA, so the
@@ -22,8 +23,9 @@ def export_glb(obj: bpy.types.Object, path: str) -> None:
       so a GLB found on a server can always be traced back to its product.
     """
     bpy.ops.object.select_all(action="DESELECT")
-    obj.select_set(True)
-    bpy.context.view_layer.objects.active = obj
+    for obj in objects:
+        obj.select_set(True)
+    bpy.context.view_layer.objects.active = objects[0]
     bpy.ops.export_scene.gltf(
         filepath=path,
         export_format="GLB",
